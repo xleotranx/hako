@@ -1,0 +1,16 @@
+root = App("Spending", [metrics, tabs], "This month")
+$items = []
+$what = ""
+$amount = 0
+$kind = "Food"
+$adding = false
+kinds = ["Food", "Travel", "Home", "Fun"]
+total = @Sum($items.amount)
+metrics = Grid([Metric("Total", @Money(total)), Metric("Entries", @Count($items)), Metric("Largest", @Money(@Max($items.amount)))], 3)
+tabs = Tabs([Tab("Entries", [entries]), Tab("Insights", [insights])])
+entries = Column([Button("Add expense", @Set($adding, true), "primary"), table, dialog])
+table = Table([Col("What", $items.what), Col("Kind", @Each($items, "i", Badge(i.kind))), Col("Date", $items.date, "date"), Col("Amount", $items.amount, "money"), Col("", @Each($items, "i", Button("Delete", @Set($items, @Remove($items, i.id)), "ghost", "Delete " + i.what + "?")))], "No expenses yet")
+dialog = Dialog("New expense", [form], $adding)
+form = Form([Input("What", $what, "Coffee beans", "text", {required: true}), Row([NumberInput("Amount", $amount, 0, 100000, 0.01), Select("Kind", kinds, $kind)])], "Add", @Action([@Set($items, @Append($items, {what: $what, kind: $kind, amount: $amount, date: @Today()})), @Reset($what, $amount), @Set($adding, false)]))
+insights = Row([PieChart(kinds, byKind, "Share by kind"), BarChart(kinds, byKind, "Amount by kind")])
+byKind = @Each(kinds, "k", @Sum(@Filter($items, "kind", "==", k).amount))

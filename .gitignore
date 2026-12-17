@@ -1,0 +1,7 @@
+/build/
+/.mygo/
+/go.work
+/go.work.sum
+mygo_windows_*.syso
+.DS_Store
+.env

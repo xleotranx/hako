@@ -1,0 +1,13 @@
+root = App("Plants", [toolbar, list, dialog])
+$plants = []
+$query = ""
+$open = false
+$id = 0
+$name = ""
+$room = "Kitchen"
+rooms = ["Kitchen", "Office", "Balcony"]
+shown = @Search($plants, $query)
+toolbar = Row([Input("Search", $query, "Name or room", "search"), Button("New plant", @Action([@Reset($id, $name, $room), @Set($open, true)]), "primary")])
+list = @Count(shown) > 0 ? List(@Each(shown, "p", Item(p.name, p.room + ", watered " + @Streak(p.days) + " days in a row", [Checkbox("Today", @Has(p.days, @Today()), @Set($plants, @Update($plants, p.id, {days: @Toggle(p.days, @Today())}))), Button("Edit", @Action([@Set($id, p.id), @Set($name, p.name), @Set($room, p.room), @Set($open, true)]), "ghost"), Button("Delete", @Set($plants, @Remove($plants, p.id)), "ghost", "Delete " + p.name + "?")]))) : Empty("No plants here", "Add one with New plant.")
+dialog = Dialog($id == 0 ? "New plant" : "Edit plant", [form], $open)
+form = Form([Input("Name", $name, "Basil", "text", {required: true}), Select("Room", rooms, $room)], "Save", @Action([@Set($plants, $id == 0 ? @Append($plants, {name: $name, room: $room, days: []}) : @Update($plants, $id, {name: $name, room: $room})), @Set($open, false)]))

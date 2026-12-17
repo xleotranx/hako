@@ -1,0 +1,10 @@
+{
+  "name": "Hako",
+  "identifier": "io.github.xleotranx.hako",
+  "version": "0.1.0",
+  "main": "./cmd/hako",
+  "out": "build",
+  "slug": "hako",
+  "copyright": "Copyright © 2026 Leo Tran",
+  "publisher": "Leo Tran"
+}

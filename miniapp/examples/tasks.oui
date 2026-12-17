@@ -1,0 +1,10 @@
+root = App("Tasks", [progress, add, filter, list])
+$tasks = [{id: 1, title: "Add your first task", done: false}]
+$title = ""
+$show = "Open"
+done = @Filter($tasks, "done", "==", true)
+shown = $show == "All" ? $tasks : @Filter($tasks, "done", "==", $show == "Done")
+progress = Progress(@Count(done), @Max([@Count($tasks), 1]), @Count(done) + " of " + @Count($tasks) + " done")
+add = Form([Input("New task", $title, "What needs doing?", "text", {required: true})], "Add", @Action([@Set($tasks, @Append($tasks, {title: $title, done: false})), @Reset($title)]))
+filter = Select("Show", ["Open", "Done", "All"], $show, "segmented")
+list = @Count(shown) > 0 ? Card(@Each(shown, "task", Row([Checkbox(task.title, task.done, @Set($tasks, @Update($tasks, task.id, {done: !task.done}))), Button("Delete", @Set($tasks, @Remove($tasks, task.id)), "ghost")]))) : Empty("No tasks here", "Add one above.")

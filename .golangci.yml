@@ -1,0 +1,58 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+    - depguard
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+    depguard:
+      # The library never imports the app, and each package only what is below it.
+      rules:
+        openui:
+          files: ["**/openui/**/*.go", "!$test"]
+          list-mode: strict
+          allow: ["$gostd", "golang.org/x/text"]
+        llm:
+          files: ["**/llm/**/*.go", "!$test"]
+          list-mode: strict
+          allow: ["$gostd"]
+        miniapp:
+          files: ["**/miniapp/**/*.go", "!$test"]
+          list-mode: strict
+          allow:
+            - "$gostd"
+            - "github.com/egoist/mygo/ui"
+            - "github.com/xleotranx/wada-kit/native"
+            - "github.com/xleotranx/hako/openui"
+        builder:
+          files: ["**/builder/**/*.go", "!$test"]
+          list-mode: strict
+          allow:
+            - "$gostd"
+            - "github.com/xleotranx/hako/llm"
+            - "github.com/xleotranx/hako/miniapp"
+            - "github.com/xleotranx/hako/openui"
+        store:
+          files: ["**/internal/store/**/*.go", "!$test"]
+          list-mode: strict
+          allow: ["$gostd"]
+        plugins:
+          files: ["**/internal/plugins/**/*.go", "!$test"]
+          list-mode: strict
+          allow:
+            - "$gostd"
+            - "github.com/egoist/mygo"
+            - "github.com/xleotranx/wada-kit/kernel"
+            - "github.com/xleotranx/wada-kit/contract"
+            - "github.com/xleotranx/wada-kit/native"
+            - "github.com/xleotranx/hako/builder"
+            - "github.com/xleotranx/hako/llm"
+            - "github.com/xleotranx/hako/miniapp"
+            - "github.com/xleotranx/hako/openui"
+            - "github.com/xleotranx/hako/internal/store"
