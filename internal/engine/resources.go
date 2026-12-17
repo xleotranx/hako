@@ -63,48 +63,53 @@ func Folder(ctx context.Context, path string) (Rows, error) {
 
 // Workbook reads the first sheet using its first row as field names.
 func Workbook(ctx context.Context, path string) (Rows, error) {
+	rows, _, err := readWorkbook(ctx, path)
+	return rows, err
+}
+
+func readWorkbook(ctx context.Context, path string) (Rows, []string, error) {
 	out := Rows{}
 	if path == "" {
-		return out, nil
+		return out, nil, nil
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 16<<20 {
-		return nil, errors.New("select an Excel file up to 16 MiB")
+		return nil, nil, errors.New("select an Excel file up to 16 MiB")
 	}
 	book, err := excelize.OpenFile(path, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer book.Close()
 	iter, err := book.Rows(book.GetSheetName(0))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer iter.Close()
 	var names []string
 	total := 0
 	for n := 0; iter.Next(); n++ {
 		if n > maxRows {
-			return nil, errors.New("sheet exceeds 5000 rows")
+			return nil, nil, errors.New("sheet exceeds 5000 rows")
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		cells, err := iter.Columns()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(cells) > maxColumns {
-			return nil, errors.New("sheet exceeds 64 columns")
+			return nil, nil, errors.New("sheet exceeds 64 columns")
 		}
 		if n == 0 {
 			for _, cell := range cells {
 				name := strings.TrimSpace(cell)
 				if name == "" || len(name) > 128 || slices.Contains(names, name) {
-					return nil, errors.New("use short, unique column headers in row 1")
+					return nil, nil, errors.New("use short, unique column headers in row 1")
 				}
 				names = append(names, name)
 			}
@@ -114,7 +119,7 @@ func Workbook(ctx context.Context, path string) (Rows, error) {
 			continue
 		}
 		if len(cells) > len(names) {
-			return nil, errors.New("missing column headers in row 1")
+			return nil, nil, errors.New("missing column headers in row 1")
 		}
 		row := Row{}
 		for i, key := range names {
@@ -124,13 +129,13 @@ func Workbook(ctx context.Context, path string) (Rows, error) {
 			}
 			total += len(key) + len(value) + 6
 			if total > maxBytes {
-				return nil, errors.New("sheet data exceeds 2 MiB")
+				return nil, nil, errors.New("sheet data exceeds 2 MiB")
 			}
 			row[key] = value
 		}
 		out = append(out, row)
 	}
-	return out, iter.Error()
+	return out, names, iter.Error()
 }
 
 // Revision detects changes made outside Hako before replacing a report.
@@ -188,10 +193,14 @@ func columns(rows Rows) ([]string, error) {
 	return keys, nil
 }
 
-func writeReport(ctx context.Context, path, expected string, rows Rows) (string, error) {
+func writeReport(ctx context.Context, path, expected string, rows Rows, previousHeaders []string) (string, error) {
 	keys, err := columns(rows)
 	if err != nil {
 		return "", err
+	}
+	// An empty snapshot clears the records, but the report still has a schema.
+	if len(rows) == 0 {
+		keys = previousHeaders
 	}
 	if path == "" {
 		return "", errors.New("no report destination")

@@ -118,7 +118,7 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 		return Result{Fingerprint: fingerprint}, nil
 	}
 	// The prior workbook is available to stateful scripts but is never a watch input.
-	prior, err := Workbook(ctx, b.Report)
+	prior, headers, err := readWorkbook(ctx, b.Report)
 	if errors.Is(err, os.ErrNotExist) {
 		prior = Rows{}
 	} else if err != nil {
@@ -132,7 +132,7 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 	r, err := result(table, nil)
 	r.Fingerprint = fingerprint
 	if write {
-		r.Revision, err = writeReport(ctx, b.Report, b.Revision, table)
+		r.Revision, err = writeReport(ctx, b.Report, b.Revision, table, headers)
 	}
 	return r, err
 }

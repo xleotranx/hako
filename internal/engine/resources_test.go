@@ -10,7 +10,7 @@ func TestResources(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.xlsx")
 	rows := Rows{{"name": "=1+1", "size": 42}, {"name": "another", "size": 2}}
-	rev, err := writeReport(t.Context(), path, "", rows)
+	rev, err := writeReport(t.Context(), path, "", rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,10 +25,10 @@ func TestResources(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0]["extension"] != "xlsx" {
 		t.Fatal(files, err)
 	}
-	if _, err = writeReport(t.Context(), path, "", nil); err == nil {
+	if _, err = writeReport(t.Context(), path, "", nil, nil); err == nil {
 		t.Fatal("overwrote externally changed file")
 	}
-	if _, err = writeReport(t.Context(), path, rev, nil); err != nil {
+	if _, err = writeReport(t.Context(), path, rev, nil, []string{"name", "size"}); err != nil {
 		t.Fatal(err)
 	}
 }

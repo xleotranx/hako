@@ -86,7 +86,11 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 					}
 				} else {
 					w.Revision, w.Fingerprint = r.Revision, r.Fingerprint
-					message = fmt.Sprintf("Saved %d rows", len(r.Data["rows"].([]any)))
+					n := len(r.Data["rows"].([]any))
+					message = fmt.Sprintf("Saved %d rows", n)
+					if n == 1 {
+						message = "Saved 1 row"
+					}
 				}
 				line := time.Now().Format("Jan 2 15:04:05") + "  ·  " + origin + "  ·  " + message
 				w.History = append([]string{line}, w.History[:min(len(w.History), 19)]...)

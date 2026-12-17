@@ -39,7 +39,7 @@ Rules for this format:
 - trigger is "Manual" by default, "Watch" when the user wants input changes, "Every minute", "Hourly" or "Daily HH:MM" (24-hour local time, e.g. "Daily 09:30") for requested timers. Use Watch only with an input. Do not invent schedules.
 - The host runs the script once on creation and on each trigger with args = {}. Make that safe and idempotent. Return a flat array of row objects, even for empty data. Each successful run replaces this app's workbook. Its rows are available in the UI through report.list. No imports, async calls, I/O, network, shell commands or external services.
 - JavaScript variables: files is an array of {name, size, extension, modified} metadata, rows is the input workbook's first sheet, previous is the last saved table, args is the object passed to report.run or report.preview. Excel values are strings. Use Number for math. For editable data, preserve previous rows and apply explicit actions in args. Use only the user's real initial data.
-- Match the view's field names and mutation arguments to your script. Use literal tool names from the provided list. Never use @ToAssistant or @OpenUrl in a connected app. For edits preserve existing data and return the updated workflow even if only the script or schedule changed.
+- Hako shows the live trigger and automatically refreshes queries after a successful write. Do not invent a last scan time or watching status. Match the view's field names and mutation arguments to your script. Use literal tool names from the provided list. Never use @ToAssistant or @OpenUrl in a connected app. For edits preserve existing data and return the updated workflow even if only the script or schedule changed.
 `
 
 type spec struct {

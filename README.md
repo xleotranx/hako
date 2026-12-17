@@ -16,13 +16,16 @@ This repository is a Go library, and a Mac app on top of it.
 ## Run the app
 
 ```sh
-echo 'OPENCODE_API_KEY=your-key' > .env
+# Set OPENCODE_GO_KEY in the ignored .env file for OpenCode Go.
 make dev
 ```
 
 `make dev` rebuilds the app as you edit, also for a change in the library. Without
 `.env`, add the key in Settings; it goes to the Keychain. Apps are files in the
 app's data folder, one for each.
+
+The existing `OPENCODE_API_KEY` takes precedence if both variables are
+set. Hako only uses `OPENCODE_GO_KEY` for the OpenCode Go endpoint.
 
 ## Build an app from one prompt
 
@@ -152,3 +155,14 @@ MINIAPP_MODEL=/tmp/apps MINIAPP_SHOTS=/tmp/apps go test ./miniapp -run TestModel
 
 `openui` follows the OpenUI project; see [its licence](openui/LICENSE) and
 [the notices](THIRD_PARTY_NOTICES.md).
+
+### Live folder workflow test
+
+With an OpenCode Go key exported, the following opt-in test uses the real
+DeepSeek 4.1 Flash model. It creates a temporary folder and generated app,
+waits for the five-second timer, verifies the view and workbook after file
+changes, and presses Rescan. It logs the generated app's data directory.
+
+```sh
+HAKO_LIVE_WATCH="$(mktemp -d)" GOWORK=off go test -count=1 -v -timeout 3m ./internal/plugins/apps -run '^TestLiveWatch$'
+```

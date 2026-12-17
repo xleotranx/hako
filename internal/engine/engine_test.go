@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -44,7 +45,12 @@ func TestWorkflow(t *testing.T) {
 	if err != nil || next.Revision == "" {
 		t.Fatal(next, err)
 	}
+	rows, headers, err := readWorkbook(ctx, b.Report)
+	if err != nil || len(rows) != 0 || !slices.Equal(headers, []string{"bytes", "name"}) {
+		t.Fatal("empty report lost its columns", rows, headers, err)
+	}
 }
+
 func TestScriptLimits(t *testing.T) {
 	for _, body := range []string{"return 5", "return [{value:{}}]", "throw Error('bad')", "while(true){}"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
