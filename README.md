@@ -59,6 +59,28 @@ receives your prompt, including paths you type, and the current definition
 when editing. Script validation uses empty inputs. The builder does not
 upload the contents of connected files.
 
+### Use Excel as an editable database
+
+Try this in **New app** with a model connected.
+
+> Build an inventory app with Excel as its database. Use columns sku, name,
+> quantity and price. Add, edit and delete by unique SKU. Show total stock
+> value, low stock below five and a searchable table. Refresh from Excel.
+
+In **Excel** mode, **Open workbook** opens the app-owned database. Changes
+saved in a spreadsheet editor appear in Hako within a few seconds while it
+runs. **Reload** checks immediately. The first column is the unique key.
+Keep one sheet, the original header order and plain values. If a key is
+duplicated or headers change, correct the workbook to resume syncing.
+
+The app checks the workbook revision before saving. If it changed on disk,
+review the refreshed record before retrying. Finish editing in one place
+before switching editors. This is a single-user table. Each app save rebuilds
+the worksheet from values, so keep formulas and custom formatting in a
+separate file. Hako keeps the most recently accepted external workbook in
+`Reports/Backups`. Ordinary generated reports still protect the output
+against external changes.
+
 ## Run a local Excel app
 
 Choose **New Excel report** on the new app screen. Pick a folder or an
@@ -156,7 +178,7 @@ MINIAPP_MODEL=/tmp/apps MINIAPP_SHOTS=/tmp/apps go test ./miniapp -run TestModel
 `openui` follows the OpenUI project; see [its licence](openui/LICENSE) and
 [the notices](THIRD_PARTY_NOTICES.md).
 
-### Live folder workflow test
+### Live model tests
 
 With an OpenCode Go key exported, the following opt-in test uses the real
 DeepSeek 4.1 Flash model. It creates a temporary folder and generated app,
@@ -165,4 +187,12 @@ changes, and presses Rescan. It logs the generated app's data directory.
 
 ```sh
 HAKO_LIVE_WATCH="$(mktemp -d)" GOWORK=off go test -count=1 -v -timeout 3m ./internal/plugins/apps -run '^TestLiveWatch$'
+```
+
+The inventory test generates an app from one prompt, enters data through
+the native controls, changes the workbook with a second Excelize instance,
+and checks search, totals, updates, deletion and invalid input.
+
+```sh
+HAKO_LIVE_INVENTORY="$(mktemp -d)" GOWORK=off go test -count=1 -v -timeout 3m ./internal/plugins/apps -run '^TestLiveInventory$'
 ```

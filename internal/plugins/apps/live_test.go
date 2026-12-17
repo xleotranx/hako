@@ -35,44 +35,7 @@ func TestLiveWatch(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(folder, "alpha.txt"), []byte("abc"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, fake: &kittest.Host{Data: dir}}
-	// Use the kernel's real background workers so the scheduler itself fires.
-	posts := make(chan func(), 256)
-	k := kernel.New(kernel.Options{Store: kerneltest.NewStore(), Strict: true, Post: func(fn func()) { posts <- fn }})
-	if err = k.Install(r.fake.New, kerneltest.Keep(&r.Plugin, func() *Plugin { return New().(*Plugin) })); err != nil {
-		t.Fatal(err)
-	}
-	if err = k.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if err := k.Close(ctx); err != nil {
-			t.Error(err)
-		}
-	}()
-	wait := func(limit time.Duration, ready func() bool) {
-		t.Helper()
-		timer := time.NewTimer(limit)
-		defer timer.Stop()
-		for !ready() {
-			select {
-			case fn := <-posts:
-				fn()
-			case <-timer.C:
-				t.Fatal("timed out waiting for the app")
-			}
-		}
-	}
-	if r.needsKey() {
-		t.Fatal("missing OpenCode Go key")
-	}
-	if err = r.model.Set("deepseek-v4.1-flash"); err != nil {
-		t.Fatal(err)
-	}
-	t.Log("Generating with", llm.DefaultBaseURL, r.model.Get(), "in", dir)
-	r.tt = screen(r.Plugin, r.page, false)
+	r, wait := liveRig(t, dir)
 	r.draft = fmt.Sprintf(`Watch the folder "%s" and automatically update an Excel report whenever files are added, modified or removed. Keep one row per current file, with columns name, bytes, extension and modified. Show a table of the files, a file count, total bytes and a Rescan button.`, folder)
 	r.press("Build app")
 	wait(2*time.Minute, func() bool { return !r.open.busy() })
@@ -125,4 +88,47 @@ func TestLiveWatch(t *testing.T) {
 	check(4, map[string]string{"beta.csv": "12"})
 	r.press("Rescan")
 	check(5, map[string]string{"beta.csv": "12"})
+}
+
+func liveRig(t *testing.T, dir string) (*rig, func(time.Duration, func() bool)) {
+	r := &rig{t: t, fake: &kittest.Host{Data: dir}}
+	// Use the kernel's real background workers so the scheduler itself fires.
+	posts := make(chan func(), 256)
+	k := kernel.New(kernel.Options{Store: kerneltest.NewStore(), Strict: true, Post: func(fn func()) { posts <- fn }})
+	if err := k.Install(r.fake.New, kerneltest.Keep(&r.Plugin, func() *Plugin { return New().(*Plugin) })); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := k.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	wait := func(limit time.Duration, ready func() bool) {
+		t.Helper()
+		timer := time.NewTimer(limit)
+		defer timer.Stop()
+		for !ready() {
+			select {
+			case fn := <-posts:
+				fn()
+			case <-timer.C:
+				t.Fatal("timed out waiting for the app")
+			}
+		}
+	}
+	if r.needsKey() {
+		t.Fatal("missing OpenCode Go key")
+	}
+	if err := r.model.Set("deepseek-v4.1-flash"); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("Generating with", llm.DefaultBaseURL, r.model.Get(), "in", dir)
+	r.tt = screen(r.Plugin, r.page, false)
+
+	return r, wait
 }
