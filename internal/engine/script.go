@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/fastschema/qjs"
 	"io"
 	"os"
 	"time"
+
+	"github.com/fastschema/qjs"
 )
 
 // Bound concurrent VMs across apps, including the initial Wasm compilation.
@@ -18,7 +19,10 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 	if len(body) > 64<<10 {
 		return nil, errors.New("script exceeds 64 KiB")
 	}
-	data, err := encode(input)
+	data, err := json.Marshal(input)
+	if len(data) > 2*maxBytes+64 {
+		return nil, errors.New("combined input and previous report exceed 4 MiB")
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-
 	"time"
 
 	"github.com/xleotranx/hako/internal/engine"
@@ -66,6 +65,9 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 		return b.Call(ctx, f.Tool, f.Mutation, f.Args)
 	}, func(r engine.Result, err error) {
 		x.active--
+		if !f.Mutation && err != nil && a == p.open {
+			p.tell("Couldn’t load "+f.Tool, err)
+		}
 		if f.Mutation {
 			x.writing = false
 			if err != nil || r.Data != nil {
@@ -74,6 +76,9 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 					message = clip(err.Error(), 180)
 					if origin == "Watch" || origin == "Timer" {
 						w.Trigger = ""
+						if a.editor != nil {
+							a.editor.draft.Trigger = ""
+						}
 						p.arm(a)
 						p.tell(a.Title+" automation paused", err)
 					} else {

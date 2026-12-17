@@ -63,7 +63,7 @@ func (a *app) edit() {
 func (p *Plugin) applyWorkflow(a *app) {
 	w := a.editor.draft
 	if a.Workflow != nil {
-		w.History, w.Revision = a.Workflow.History, a.Workflow.Revision
+		w.History, w.Revision, w.Fingerprint = a.Workflow.History, a.Workflow.Revision, a.Workflow.Fingerprint
 		if w.Script != a.Workflow.Script || w.Folder != a.Workflow.Folder || w.Workbook != a.Workflow.Workbook {
 			w.Fingerprint = ""
 		}
@@ -119,6 +119,9 @@ func (p *Plugin) preview(a *app, e *editor) {
 		}
 		return strings.Join(lines, "\n"), nil
 	}, func(msg string, err error) {
+		if b.Script != e.draft.Script {
+			return
+		}
 		e.failed = err != nil
 		e.feedback = msg
 		if err != nil {
@@ -129,6 +132,7 @@ func (p *Plugin) preview(a *app, e *editor) {
 
 func (p *Plugin) draftScript(e *editor) {
 	b := p.builder()
+	original := e.draft.Script
 	request := llm.Request{APIKey: b.APIKey, BaseURL: b.BaseURL, Model: b.Model, MaxTokens: 2000, Messages: []llm.Message{
 		{Role: "system", Content: "Write only a synchronous JavaScript function body without fences. Inputs are files (array of {name,size in bytes,extension,modified ISO}), rows (Excel array of objects keyed by header with string values) previous (last saved Excel report rows as text), and args (object, normally empty). Return an array of flat objects with primitive cells for Excel. No APIs, imports, file contents or I/O. Never invent records."},
 		{Role: "user", Content: e.prompt},
@@ -146,6 +150,10 @@ func (p *Plugin) draftScript(e *editor) {
 		if strings.HasPrefix(text, "\x60\x60\x60") {
 			_, text, _ = strings.Cut(text, "\n")
 			text = strings.TrimSuffix(text, "\x60\x60\x60")
+		}
+		if e.draft.Script != original {
+			e.feedback = "Script changed while drafting. Kept your edits."
+			return
 		}
 		e.draft.Script = strings.TrimSpace(text)
 		e.feedback = "Draft ready. Preview it before saving."
@@ -194,11 +202,11 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 				})
 			}
 			ui.Column(c).FillWidth().Padding(10).Background(pal.Raised).Border(1, pal.Hairline).Radius(8).Children(func() {
-				ui.TextAreaBase(c.Key("script"), &w.Script).Label("JavaScript").FillWidth().Height(126).FontSize(13).TextColor(pal.Text)
+				ui.TextAreaBase(c.Key("script"), &w.Script).Label("JavaScript").FillWidth().Height(126).FontSize(13).TextColor(pal.Text).OnChange(func() { e.feedback = "" })
 			})
 			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 				native.Button(c.Key("preview"), "Preview", native.ButtonSecondary).Disabled(busy).OnClick(func() { p.preview(a, e) })
-				ui.Text(c, "Writes only to this app’s report when run.").FontSize(12).TextColor(pal.Muted)
+				ui.Text(c, "Each run replaces this app’s workbook.").FontSize(12).TextColor(pal.Muted)
 			})
 			if e.feedback != "" {
 				color := pal.Text

@@ -55,3 +55,16 @@ func TestScriptLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestNoFeedbackLoop(t *testing.T) {
+	dir := t.TempDir()
+	b := Binding{Report: filepath.Join(dir, "report.xlsx"), Folder: dir, Script: "return files"}
+	if _, err := b.Watch(t.Context(), ""); err == nil {
+		t.Fatal("watching the output directory")
+	}
+	b.Folder = ""
+	b.Workbook = b.Report
+	if _, err := b.Watch(t.Context(), ""); err == nil {
+		t.Fatal("watching the output workbook")
+	}
+}

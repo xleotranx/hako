@@ -24,6 +24,72 @@ make dev
 `.env`, add the key in Settings; it goes to the Keychain. Apps are files in the
 app's data folder, one for each.
 
+## Run a local Excel app
+
+Choose **New Excel report** on the new app screen. Pick a folder or an
+`.xlsx` file, press **Preview**, then **Save changes** and **Generate report**.
+**Open report** opens the app's workbook. These steps work without a model.
+The default script copies the first sheet if it contains data, otherwise it lists
+the files. The folder scan reads metadata for visible regular files directly in
+the folder. It skips links, subfolders and file contents.
+
+**Excel inventory** is a second starter. Enter a SKU, product and quantity,
+then save. Use **Edit** to load a product or enter its SKU again to update it.
+To merge existing products, connect a workbook under **Data & automation**,
+save the settings and press **Import sheet**. Use headers `sku`, `name` and
+`quantity`. A matching SKU updates an existing product. The input file stays
+unchanged. Inventory edits live in the app's own workbook.
+
+Each app has one optional workflow. **Data & automation** can add it to an
+existing app. **Draft with AI** sends the script description to the configured
+model. Review and preview the draft before saving. **Change this app** edits
+the view. For example, ask for a chart grouped by the report's Type column.
+
+### Write a script
+
+The editor takes a synchronous JavaScript function body. Return an array of
+flat objects. Field names become Excel headers. This example totals file sizes
+by extension.
+
+```js
+const groups = new Map()
+for (const file of files) {
+  const key = file.extension || "Other"
+  groups.set(key, (groups.get(key) || 0) + file.size)
+}
+return Array.from(groups, ([Type, Bytes]) => ({Type, Bytes}))
+```
+
+- `files` contains name, size in bytes, extension and modified time in UTC.
+- `rows` contains the input workbook's first sheet. The first row must have
+  unique headers. Values are text. Convert numeric cells with `Number(value)`.
+- `previous` contains the last saved report, also as text. Use it for stateful
+  operations such as adding a record.
+- `args` holds arguments supplied by the app, or an empty object for the
+  editor preview, Run now and automatic runs.
+
+The host exposes `folder.list`, `sheet.list`, `report.list` and `report.preview`
+as OpenUI queries. The mutation `report.run` runs the saved function and
+replaces the report. Only the native editor binds local paths. Each execution
+uses a fresh QuickJS VM with a 32 MiB JS heap limit and a three-second
+evaluation deadline. Keep inputs small. Limits include 5,000 directory
+entries or data rows, 64 columns and a 2 MiB script output.
+
+### Automation and recovery
+
+**Manual** is the default. **Watch** polls every five seconds and runs on a
+new input snapshot. **Every minute** and **Hourly** run at intervals starting
+when enabled or when Hako launches. These modes work while Hako is running,
+even when viewing another app. Runs for an app never write concurrently.
+An automation error pauses the trigger. Fix the problem and select the
+trigger again. The editor shows the latest 20 runs.
+
+Reports are in `Reports/<app-id>.xlsx` under Hako's data directory. Each run
+rebuilds the workbook. Keep custom formatting and formulas in a separate
+copy. If Hako detects an external edit it stops before replacing the report.
+Move the edited workbook aside and reconnect it as an input to import the
+changes. Deleting a Hako app leaves its workbook on disk.
+
 ## Use the library
 
 ```go

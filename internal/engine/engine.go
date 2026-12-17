@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -92,6 +93,10 @@ func (b Binding) Watch(ctx context.Context, previous string) (Result, error) {
 }
 
 func (b Binding) run(ctx context.Context, args Row, write bool, previous string) (Result, error) {
+	// A report must never drive its own watch trigger, including through aliases.
+	if sameFile(b.Folder, filepath.Dir(b.Report)) || sameFile(b.Workbook, b.Report) {
+		return Result{}, errors.New("choose inputs outside this app’s report output")
+	}
 	files, err := Folder(ctx, b.Folder)
 	if err != nil {
 		return Result{}, err
@@ -109,7 +114,7 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 		return Result{}, err
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(append(raw, b.Script...)))
-	if previous == fingerprint {
+	if _, statErr := os.Stat(b.Report); previous == fingerprint && statErr == nil {
 		return Result{Fingerprint: fingerprint}, nil
 	}
 	// The prior workbook is available to stateful scripts but is never a watch input.
@@ -130,4 +135,19 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 		r.Revision, err = writeReport(ctx, b.Report, b.Revision, table)
 	}
 	return r, err
+}
+
+func sameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }

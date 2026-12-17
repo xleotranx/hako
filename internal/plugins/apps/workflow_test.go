@@ -1,13 +1,14 @@
 package apps
 
 import (
-	"github.com/xleotranx/hako/internal/engine"
-	"github.com/xleotranx/hako/internal/store"
-	"github.com/xleotranx/hako/openui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xleotranx/hako/internal/engine"
+	"github.com/xleotranx/hako/internal/store"
+	"github.com/xleotranx/hako/openui"
 )
 
 func TestBackgroundReport(t *testing.T) {
@@ -129,5 +130,27 @@ func TestInventory(t *testing.T) {
 	save("remove", 0)
 	if r.tt.HasText("Coffee") {
 		t.Fatal(r.tt.Texts(), a.Workflow.History)
+	}
+}
+
+func TestScriptDraftIsLocalUntilSaved(t *testing.T) {
+	r := start(t, t.TempDir())
+	r.newReport()
+	e := r.open.editor
+	e.draft.Folder = t.TempDir()
+	e.prompt = "count all files"
+	r.answer.Store("return [{count: files.length}]")
+	r.draftScript(e)
+	r.h.Flush()
+	if e.failed || e.draft.Script != r.answer.Load() || r.open.Workflow.Script != defaultScript {
+		t.Fatal(e.feedback, e.draft.Script)
+	}
+	if body := r.asked.Load().(string); strings.Contains(body, e.draft.Folder) || !strings.Contains(body, e.prompt) {
+		t.Fatal("unexpected model request")
+	}
+	r.preview(r.open, e)
+	r.h.Flush()
+	if e.failed || !strings.Contains(e.feedback, `"count":0`) {
+		t.Fatal(e.feedback)
 	}
 }
