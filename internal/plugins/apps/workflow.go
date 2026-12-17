@@ -15,14 +15,15 @@ import (
 )
 
 type execution struct {
-	scope   *kernel.Scope
-	timer   *kernel.Scope
-	active  int
-	writing bool
+	scope     *kernel.Scope
+	timer     *kernel.Scope
+	active    int
+	writing   bool
+	syncError string
 }
 
 func (p *Plugin) binding(a *app, w *store.Workflow) engine.Binding {
-	b := engine.Binding{Folder: w.Folder, Workbook: w.Workbook, Script: w.Script, Revision: w.Revision}
+	b := engine.Binding{Columns: w.Columns, Folder: w.Folder, Workbook: w.Workbook, Script: w.Script, Revision: w.Revision}
 	if p.store.Dir != "" && filepath.IsLocal(a.ID) && filepath.Base(a.ID) == a.ID {
 		b.Report = filepath.Join(filepath.Dir(p.store.Dir), "Reports", a.ID+".xlsx")
 	}
@@ -73,7 +74,8 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 			if err != nil || r.Data != nil {
 				var message string
 				if err != nil {
-					message = clip(err.Error(), 180)
+					message, _, _ = strings.Cut(err.Error(), "\n")
+					message = clip(strings.TrimPrefix(message, "Error: "), 180)
 					if origin == "Watch" || origin == "Timer" || origin == "Setup" && w.Trigger != "" {
 						w.Trigger = ""
 						if a.editor != nil {
@@ -82,7 +84,11 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 						p.arm(a)
 						p.tell(a.Title+" automation paused", err)
 					} else {
-						p.tell("Report failed", err)
+						if w.Trigger == "Excel" {
+							p.tell("Couldn’t save to Excel", errors.New(message))
+						} else {
+							p.tell("Report failed", err)
+						}
 					}
 				} else {
 					w.Revision, w.Fingerprint = r.Revision, r.Fingerprint
@@ -135,6 +141,8 @@ func (p *Plugin) arm(a *app) {
 // Daily runs follow the Mac's wall clock, even across a daylight saving change.
 func nextRun(mode string, now time.Time) time.Duration {
 	switch mode {
+	case "Excel":
+		return 2 * time.Second
 	case "Watch":
 		return 5 * time.Second
 	case "Every minute":
@@ -159,6 +167,10 @@ func nextRun(mode string, now time.Time) time.Duration {
 
 func (p *Plugin) tick(a *app) {
 	if a.exec.writing || a.busy() || a.Workflow == nil || a.Workflow.Trigger == "" {
+		return
+	}
+	if a.Workflow.Trigger == "Excel" {
+		p.reloadExcel(a)
 		return
 	}
 	origin := "Timer"
@@ -187,4 +199,42 @@ func (p *Plugin) inbox(a *app) string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(p.store.Dir), "Inboxes", a.ID)
+}
+
+// reloadExcel never runs the generated script. Poll only while idle, and
+// discard any snapshot superseded by an in-app write.
+func (p *Plugin) reloadExcel(a *app) {
+	x, w := &a.exec, a.Workflow
+	if x.active != 0 {
+		return
+	}
+	if x.scope == nil {
+		x.scope = p.ctx.NewScope()
+	}
+	b := p.binding(a, w)
+	x.active++
+	kernel.Go(x.scope, new(kernel.Task), b.Reload, func(r engine.Result, err error) {
+		x.active--
+		if x.writing || b.Revision != w.Revision {
+			return
+		}
+		if err != nil {
+			if x.syncError != err.Error() {
+				x.syncError = err.Error()
+				p.tell(a.Title+" couldn't refresh Excel", err)
+			}
+			return
+		}
+		x.syncError = ""
+		if r.Revision == "" {
+			return
+		}
+		w.Revision = r.Revision
+		line := time.Now().Format("Jan 2 15:04:05") + "  ·  Reloaded from Excel"
+		w.History = append([]string{line}, w.History[:min(len(w.History), 19)]...)
+		p.save(a)
+		if a.run != nil {
+			a.run.Refresh()
+		}
+	})
 }

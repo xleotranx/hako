@@ -78,8 +78,11 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 }
 
 // CheckScript tests a generated function without touching user resources.
-func CheckScript(ctx context.Context, body string) error {
-	_, err := transform(ctx, body, Row{"files": Rows{}, "rows": Rows{}, "previous": Rows{}, "args": Row{}})
+func CheckScript(ctx context.Context, body string, schema []string) error {
+	rows, err := transform(ctx, body, Row{"files": Rows{}, "rows": Rows{}, "previous": Rows{}, "args": Row{}})
+	if err == nil && len(schema) > 0 {
+		return validateTable(rows, schema)
+	}
 	if err != nil && len(err.Error()) > 400 {
 		return errors.New("script failed validation")
 	}

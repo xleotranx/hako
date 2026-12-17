@@ -113,6 +113,7 @@ func (s Store) Delete(id string) error {
 
 // Workflow is optional. The host resolves bindings from user requests or the editor.
 type Workflow struct {
+	Columns     []string `json:"columns,omitempty"` // Excel database fields, primary key first
 	Folder      string   `json:"folder,omitempty"`
 	Workbook    string   `json:"workbook,omitempty"`
 	Script      string   `json:"script"`

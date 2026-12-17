@@ -68,6 +68,10 @@ func Workbook(ctx context.Context, path string) (Rows, error) {
 }
 
 func readWorkbook(ctx context.Context, path string) (Rows, []string, error) {
+	return readSheet(ctx, path, false)
+}
+
+func readSheet(ctx context.Context, path string, database bool) (Rows, []string, error) {
 	out := Rows{}
 	if path == "" {
 		return out, nil, nil
@@ -84,6 +88,9 @@ func readWorkbook(ctx context.Context, path string) (Rows, []string, error) {
 		return nil, nil, err
 	}
 	defer book.Close()
+	if database && len(book.GetSheetList()) != 1 {
+		return nil, nil, errors.New("keep a single worksheet in the database workbook")
+	}
 	iter, err := book.Rows(book.GetSheetName(0))
 	if err != nil {
 		return nil, nil, err
@@ -98,7 +105,7 @@ func readWorkbook(ctx context.Context, path string) (Rows, []string, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		cells, err := iter.Columns()
+		cells, err := iter.Columns(excelize.Options{RawCellValue: database})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -193,7 +200,8 @@ func columns(rows Rows) ([]string, error) {
 	return keys, nil
 }
 
-func writeReport(ctx context.Context, path, expected string, rows Rows, previousHeaders []string) (string, error) {
+func (b Binding) writeReport(ctx context.Context, rows Rows, previousHeaders []string) (string, error) {
+	path, expected := b.Report, b.Revision
 	keys, err := columns(rows)
 	if err != nil {
 		return "", err
@@ -201,6 +209,9 @@ func writeReport(ctx context.Context, path, expected string, rows Rows, previous
 	// An empty snapshot clears the records, but the report still has a schema.
 	if len(rows) == 0 {
 		keys = previousHeaders
+	}
+	if len(b.Columns) > 0 {
+		keys = b.Columns
 	}
 	if path == "" {
 		return "", errors.New("no report destination")
@@ -246,6 +257,9 @@ func writeReport(ctx context.Context, path, expected string, rows Rows, previous
 	current, err := Revision(path)
 	if err != nil {
 		return "", err
+	}
+	if len(b.Columns) > 0 && current != expected {
+		return "", errors.New("the workbook changed in Excel. Wait for the table to refresh and review the row before saving again")
 	}
 	if current != "" && current != expected {
 		return "", errors.New("report edited externally; move it aside before running again")

@@ -15,6 +15,7 @@ import (
 )
 
 type Binding struct {
+	Columns                                    []string
 	Folder, Workbook, Report, Revision, Script string
 }
 
@@ -39,7 +40,7 @@ var registry = []tool{
 		return result(rows, err)
 	}},
 	{"report.list", miniapp.Tool{Signature: "report.list({}) → {rows: object[]}", About: "Last saved Excel report as text."}, func(ctx context.Context, b Binding, _ Row) (Result, error) {
-		rows, err := Workbook(ctx, b.Report)
+		rows, _, err := b.readTable(ctx)
 		if errors.Is(err, os.ErrNotExist) {
 			return result(Rows{}, nil)
 		}
@@ -118,8 +119,8 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 		return Result{Fingerprint: fingerprint}, nil
 	}
 	// The prior workbook is available to stateful scripts but is never a watch input.
-	prior, headers, err := readWorkbook(ctx, b.Report)
-	if errors.Is(err, os.ErrNotExist) {
+	prior, headers, err := b.readTable(ctx)
+	if errors.Is(err, os.ErrNotExist) && (len(b.Columns) == 0 || b.Revision == "") {
 		prior = Rows{}
 	} else if err != nil {
 		return Result{}, err
@@ -129,10 +130,15 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 	if err != nil {
 		return Result{}, err
 	}
+	if len(b.Columns) > 0 {
+		if err = validateTable(table, b.Columns); err != nil {
+			return Result{}, err
+		}
+	}
 	r, err := result(table, nil)
 	r.Fingerprint = fingerprint
 	if write {
-		r.Revision, err = writeReport(ctx, b.Report, b.Revision, table, headers)
+		r.Revision, err = b.writeReport(ctx, table, headers)
 	}
 	return r, err
 }

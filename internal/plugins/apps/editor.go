@@ -177,21 +177,26 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 		ui.Column(c).FillWidth().Padding(18).Gap(12).Children(func() {
 			heading := func(s string) { ui.Text(c, s).FontSize(14).FontWeight(600).TextColor(pal.Text) }
 			note := func(s string) { ui.Text(c, s).FontSize(12.5).TextColor(pal.Muted).FillWidth() }
-			heading("Read-only inputs")
-			for _, item := range []struct {
-				label  string
-				path   *string
-				folder bool
-			}{{"Choose folder", &w.Folder, true}, {"Choose Excel file", &w.Workbook, false}} {
-				ui.Row(c.Key(item.label)).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					native.Button(c.Key(item.label+"pick"), item.label, native.ButtonSecondary).Disabled(busy).OnClick(func() { p.pick(e, item.folder) })
-					if *item.path != "" {
-						ui.Text(c, filepath.Base(*item.path)).TextColor(pal.Text).Width(0).Grow(1).SingleLine()
-						native.Button(c.Key(item.label+"remove"), "Remove", native.ButtonGhost).Disabled(busy).OnClick(func() { *item.path = ""; e.feedback = "" })
-					} else {
-						ui.Text(c, "Optional").FontSize(13).TextColor(pal.Muted)
-					}
-				})
+			if len(w.Columns) > 0 {
+				heading("Excel database")
+				note("Use Open workbook to edit plain values on the single sheet. Keep these columns in order: " + strings.Join(w.Columns, ", "))
+			} else {
+				heading("Read-only inputs")
+				for _, item := range []struct {
+					label  string
+					path   *string
+					folder bool
+				}{{"Choose folder", &w.Folder, true}, {"Choose Excel file", &w.Workbook, false}} {
+					ui.Row(c.Key(item.label)).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+						native.Button(c.Key(item.label+"pick"), item.label, native.ButtonSecondary).Disabled(busy).OnClick(func() { p.pick(e, item.folder) })
+						if *item.path != "" {
+							ui.Text(c, filepath.Base(*item.path)).TextColor(pal.Text).Width(0).Grow(1).SingleLine()
+							native.Button(c.Key(item.label+"remove"), "Remove", native.ButtonGhost).Disabled(busy).OnClick(func() { *item.path = ""; e.feedback = "" })
+						} else {
+							ui.Text(c, "Optional").FontSize(13).TextColor(pal.Muted)
+						}
+					})
+				}
 			}
 			heading("Report script")
 			note("JavaScript receives files (name, size, extension, modified), rows (first sheet), previous (saved report) and args. Excel values are text. Return an array of objects.")
@@ -206,7 +211,7 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 			})
 			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 				native.Button(c.Key("preview"), "Preview", native.ButtonSecondary).Disabled(busy).OnClick(func() { p.preview(a, e) })
-				ui.Text(c, "Each run replaces this app’s workbook.").FontSize(12).TextColor(pal.Muted)
+				ui.Text(c, "Saved actions replace this app’s workbook.").FontSize(12).TextColor(pal.Muted)
 			})
 			if e.feedback != "" {
 				color := pal.Text
@@ -215,25 +220,29 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 				}
 				ui.Text(c, e.feedback).FillWidth().FontSize(13).TextColor(color)
 			}
-			heading("Run while Hako is open")
-			ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
-				modes := []string{"", "Watch", "Every minute", "Hourly"}
-				if a.Workflow != nil && strings.HasPrefix(a.Workflow.Trigger, "Daily ") {
-					modes = append(modes, a.Workflow.Trigger)
-				}
-				for _, mode := range modes {
-					label := mode
-					if mode == "" {
-						label = "Manual"
+			if len(w.Columns) > 0 {
+				note("Hako checks for saved Excel edits every two seconds while open.")
+			} else {
+				heading("Run while Hako is open")
+				ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+					modes := []string{"", "Watch", "Every minute", "Hourly"}
+					if a.Workflow != nil && strings.HasPrefix(a.Workflow.Trigger, "Daily ") {
+						modes = append(modes, a.Workflow.Trigger)
 					}
-					style := native.ButtonSecondary
-					if w.Trigger == mode {
-						style = native.ButtonPrimary
+					for _, mode := range modes {
+						label := mode
+						if mode == "" {
+							label = "Manual"
+						}
+						style := native.ButtonSecondary
+						if w.Trigger == mode {
+							style = native.ButtonPrimary
+						}
+						native.Button(c.Key("mode"+label), label, style).OnClick(func() { w.Trigger = mode })
 					}
-					native.Button(c.Key("mode"+label), label, style).OnClick(func() { w.Trigger = mode })
-				}
-			})
-			note("Watch checks inputs every 5 seconds and runs when they change. Saved settings remain active until you apply changes.")
+				})
+				note("Watch checks inputs every 5 seconds and runs when they change. Saved settings remain active until you apply changes.")
+			}
 			heading("Recent runs")
 			if a.Workflow == nil || len(a.Workflow.History) == 0 {
 				note("No runs yet.")

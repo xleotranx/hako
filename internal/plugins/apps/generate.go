@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,12 @@ table = Table([Col("File", data.rows.name), Col("Bytes", data.rows.bytes)], "Dro
 {"folder":"input","workbook":false,"trigger":"Watch"}
 return files.map(f => ({name: f.name, bytes: f.size}))
 
+Excel database example metadata (use for inventory or editable Excel tables):
+{"folder":"none","workbook":false,"trigger":"Excel","columns":["sku","name","quantity","price"]}
+- Excel mode automatically reloads external edits to the app's own workbook. Use the user's exact column names with the unique key first. Never use a folder or inbox for this. Use report.list for the UI and report.run for actions. The first header is a nonempty unique key. Return all columns for each row, numeric fields as numbers. Preserve untouched records and return previous unchanged for empty args. Never create sample data.
+- Use the form state in save and delete mutations. Inside @Each, assign the selected key to state BEFORE @Run(deleteMutation). Use a separate delete key. Use separate Col cells for Edit and Delete buttons. When text inputs are requested, use Input even for numeric text. Validate every save in JavaScript and throw Error with a short message for invalid input. Never silently return unchanged data for a failed save. Use @Action([@Run(save), @Reset(...)]) so the form only clears on success. Do not show validation errors until submit.
+- Count matching rows with @Sum(@Each(data.rows, "r", r.quantity * 1 < 5 ? 1 : 0)). @Count(@Each(...)) counts ALL rows including false entries. Multiply numeric text by 1. Sum row products with @Sum(@Each(data.rows, "r", r.quantity * r.price)).
+
 Rules for this format:
 - folder is "input" for an explicitly named folder, "inbox" to make an app-owned drop folder, or "none". workbook is true ONLY to read an explicitly named existing .xlsx input. Hako provisions the app's own writable Excel table automatically. Never supply paths or credentials in generated code.
 - trigger is "Manual" by default, "Watch" when the user wants input changes, "Every minute", "Hourly" or "Daily HH:MM" (24-hour local time, e.g. "Daily 09:30") for requested timers. Use Watch only with an input. Do not invent schedules.
@@ -43,9 +50,10 @@ Rules for this format:
 `
 
 type spec struct {
-	Folder   string `json:"folder"`
-	Workbook bool   `json:"workbook"`
-	Trigger  string `json:"trigger"`
+	Columns  []string `json:"columns,omitempty"`
+	Folder   string   `json:"folder"`
+	Workbook bool     `json:"workbook"`
+	Trigger  string   `json:"trigger"`
 }
 
 // Only the user's text and existing bindings can supply external paths. A
@@ -56,6 +64,8 @@ type generation struct {
 	folder, workbook, inbox, report string
 	next                            *store.Workflow
 	dynamic                         bool
+	database                        bool
+	search                          bool
 }
 
 var inputPath = regexp.MustCompile("(?:^|[[:space:](])(?:\"((?:~/|/)[^\"]+)\"|'((?:~/|/)[^']+)'|\x60((?:~/|/)[^\x60]+)\x60|((?:~/|/)[^[:space:],;]+))")
@@ -66,6 +76,12 @@ var namedFolder = regexp.MustCompile(`(?i)\b(?:watch|scan) (?:my |the )?(Downloa
 
 func (g *generation) inputs(request string) {
 	g.dynamic = requiresWorkflow.MatchString(request)
+	lower := strings.ToLower(request)
+	g.database = strings.Contains(lower, "excel") && (strings.Contains(lower, "database") || strings.Contains(lower, "inventory")) && !strings.Contains(lower, ".xlsx")
+	g.search = strings.Contains(lower, "search") && !strings.Contains(lower, "remove search")
+	if g.database {
+		g.dynamic = true
+	}
 	home, _ := os.UserHomeDir()
 	for _, m := range inputPath.FindAllStringSubmatch(request, -1) {
 		path := m[1] + m[2] + m[3]
@@ -100,6 +116,12 @@ func (g *generation) inputs(request string) {
 func (g *generation) prompt() string {
 	text := miniapp.Prompt(engine.Tools()...) + "\nToday is " + time.Now().Format(time.DateOnly) + "." + instructions
 	text += fmt.Sprintf("\nAvailable external inputs: folder=%t, workbook=%t. Use inbox if a folder is required but unavailable.", g.folder != "", g.workbook != "")
+	if g.database {
+		text += "\nThis request requires trigger Excel and columns with a unique key first."
+	}
+	if g.search && (g.database || g.current != nil && len(g.current.Columns) > 0) {
+		text += "\nSearch requested. Include Input(\"Search\", $query, \"Search records\", \"search\") above the table. Use shown = @Search(data.rows, $query) for all table columns and actions. Keep summary metrics based on unfiltered data."
+	}
 	if w := g.current; w != nil {
 		mode := "none"
 		if w.Folder != "" {
@@ -112,7 +134,7 @@ func (g *generation) prompt() string {
 		if trigger == "" {
 			trigger = "Manual"
 		}
-		meta, _ := json.Marshal(spec{mode, w.Workbook != "", trigger})
+		meta, _ := json.Marshal(spec{Columns: w.Columns, Folder: mode, Workbook: w.Workbook != "", Trigger: trigger})
 		text += "\nExisting workflow to preserve or edit:\n" + divider + "\n" + string(meta) + "\n" + w.Script
 	}
 	return text
@@ -145,7 +167,24 @@ func (g *generation) parse(raw string) (*store.Workflow, error) {
 		}
 		w.Workbook = g.workbook
 	}
+	if g.database && w.Trigger != "Excel" {
+		return nil, errors.New("use trigger Excel with columns and no folder for the editable workbook")
+	}
+	if len(s.Columns) > 0 && w.Trigger != "Excel" {
+		return nil, errors.New("columns require the Excel trigger")
+	}
+	if g.current != nil && len(g.current.Columns) > 0 && !slices.Equal(s.Columns, g.current.Columns) {
+		return nil, errors.New("keep the existing Excel workbook columns in order")
+	}
 	switch w.Trigger {
+	case "Excel":
+		if w.Folder != "" || w.Workbook != "" {
+			return nil, errors.New("the Excel trigger uses the app workbook, with folder none and workbook false")
+		}
+		if err := engine.CheckColumns(s.Columns); err != nil {
+			return nil, err
+		}
+		w.Columns = s.Columns
 	case "Manual":
 		w.Trigger = ""
 	case "Watch":
@@ -220,12 +259,18 @@ func (g *generation) compile(ctx context.Context, reply string) (string, bool, e
 	if err != nil {
 		return "", true, err
 	}
+	if w.Trigger == "Excel" && g.search && !strings.Contains(src, "@Search(") {
+		return "", true, errors.New("missing requested search field: use @Search(data.rows, $query) for the table")
+	}
+	if w.Trigger == "Excel" && strings.Contains(src, "@Count(@Each(") {
+		return "", true, errors.New("count matches using @Sum(@Each(..., condition ? 1 : 0))")
+	}
 	if err = checkView(src); err != nil {
 		return "", true, err
 	}
 	// Validate with empty data only. Never include private rows or VM errors
 	// produced from local data in a repair request.
-	if err = engine.CheckScript(ctx, w.Script); err != nil {
+	if err = engine.CheckScript(ctx, w.Script, w.Columns); err != nil {
 		return "", true, fmt.Errorf("fix the script for empty inputs and args: %w", err)
 	}
 	g.next = w

@@ -134,7 +134,13 @@ func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
 					} else if w.Trigger != "" {
 						ui.Text(c, w.Trigger).FontSize(12).TextColor(pal.Muted)
 					}
-					native.Button(c.Key("run"), "Run now", native.ButtonSecondary).Height(28).Disabled(a.exec.writing).OnClick(func() { p.runReport(a, "Manual") })
+					openLabel := "Open report"
+					if w.Trigger == "Excel" {
+						openLabel = "Open workbook"
+						native.Button(c.Key("reload"), "Reload", native.ButtonSecondary).Height(28).Disabled(a.exec.active != 0).OnClick(func() { p.reloadExcel(a) })
+					} else {
+						native.Button(c.Key("run"), "Run now", native.ButtonSecondary).Height(28).Disabled(a.exec.writing).OnClick(func() { p.runReport(a, "Manual") })
+					}
 					if w.Folder != "" && w.Folder == p.inbox(a) {
 						native.Button(c.Key("inbox"), "Open inbox", native.ButtonGhost).Height(28).OnClick(func() {
 							if err := mygo.Shell.OpenPath(w.Folder); err != nil {
@@ -143,7 +149,7 @@ func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
 						})
 					}
 					if w.Revision != "" {
-						native.Button(c.Key("xlsx"), "Open report", native.ButtonGhost).Height(28).OnClick(func() {
+						native.Button(c.Key("xlsx"), openLabel, native.ButtonGhost).Height(28).OnClick(func() {
 							if err := mygo.Shell.OpenPath(p.binding(a, w).Report); err != nil {
 								p.tell("Couldn't open report", err)
 							}
@@ -168,6 +174,9 @@ func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
 				b.OnClick(func() { p.deleting = a })
 			}
 		})
+		if a.exec.syncError != "" {
+			ui.Text(c, "Excel sync paused. "+a.exec.syncError).FillWidth().Padding(10, 20).FontSize(13).TextColor(pal.Danger)
+		}
 		if a.err != "" {
 			ui.Row(c).FillWidth().Shrink(0).Padding(10, 20).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.err).FontSize(13).TextColor(pal.Danger).Width(0).Grow(1)
