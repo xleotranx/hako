@@ -1,9 +1,11 @@
 package apps
 
 import (
+	"github.com/xleotranx/hako/internal/engine"
 	"github.com/xleotranx/hako/internal/store"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +42,54 @@ func TestBackgroundReport(t *testing.T) {
 	apps, err := r.store.List()
 	if err != nil || len(apps) != 1 || apps[0].Workflow.Revision != w.Revision {
 		t.Fatal(apps, err)
+	}
+}
+
+func TestReportEditor(t *testing.T) {
+	dir := t.TempDir()
+	r := start(t, dir)
+	r.press("New Excel report")
+	r.h.Flush()
+	a := r.open
+	if problems := a.run.Problems(); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	e := a.editor
+	e.draft.Folder = t.TempDir()
+	if err := os.WriteFile(filepath.Join(e.draft.Folder, "sample.pdf"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r.tt.Frame()
+	shoot(t, r.tt, "editor")
+	r.press("Preview")
+	r.h.Flush()
+	if e.failed || !strings.Contains(e.feedback, "sample.pdf") {
+		t.Fatal(e.feedback)
+	}
+	r.press("Save changes")
+	r.h.Flush()
+	r.press("Generate report")
+	r.h.Flush()
+	r.tt.Frame()
+	shoot(t, r.tt, "report")
+	if a.Workflow.Revision == "" || len(a.Workflow.History) != 1 {
+		t.Fatal(a.Workflow, r.tt.Texts())
+	}
+	rows, err := engine.Workbook(t.Context(), r.binding(a, a.Workflow).Report)
+	if err != nil || len(rows) != 1 || rows[0]["Name"] != "sample.pdf" {
+		t.Fatal(rows, err)
+	}
+	r.press("Data & automation")
+	r.open.editor.draft.Script = "throw Error('oops')"
+	r.press("Cancel", "Run now")
+	r.h.Flush()
+	if len(a.Workflow.History) != 2 || a.Workflow.Script != defaultScript {
+		t.Fatal(a.Workflow)
+	}
+	again := start(t, dir)
+	again.h.Flush()
+	again.tt.Frame()
+	if again.open.Workflow.Revision == "" || !strings.Contains(strings.Join(again.tt.Texts(), " "), "sample.pdf") {
+		t.Fatal(again.tt.Texts())
 	}
 }

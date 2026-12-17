@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/xleotranx/hako/miniapp"
 )
@@ -62,7 +65,16 @@ func result(rows Rows, err error) (Result, error) {
 	for i, row := range rows {
 		items[i] = row
 	}
-	return Result{Data: Row{"rows": items}}, nil
+	sample := []any{}
+	for _, row := range rows[:min(len(rows), 50)] {
+		var fields []string
+		for _, k := range slices.Sorted(maps.Keys(row)) {
+			fields = append(fields, fmt.Sprint(k, "  ", row[k]))
+		}
+		line := []rune(strings.Join(fields, "    ·    "))
+		sample = append(sample, string(line[:min(len(line), 300)]))
+	}
+	return Result{Data: Row{"rows": items, "sample": sample}}, nil
 }
 
 func (b Binding) Call(ctx context.Context, name string, mutation bool, args Row) (Result, error) {

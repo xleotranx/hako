@@ -30,6 +30,7 @@ const (
 
 // app is an app the user built, or that is being built.
 type app struct {
+	editor    *editor
 	exec      execution
 	store.App // Source is "" until it is first built
 	run       *miniapp.App
@@ -152,6 +153,9 @@ func (p *Plugin) deleteApp(a *app) {
 		return
 	}
 	p.stop(a)
+	if a.editor != nil {
+		a.editor.task.Cancel()
+	}
 	a.disposeRuns()
 	a.saveTask.Cancel()
 	p.remove(a)
@@ -185,7 +189,7 @@ func (p *Plugin) buildApp() {
 // changeApp has the model change a, whose data stays.
 func (p *Plugin) changeApp(a *app, change string) {
 	change = strings.TrimSpace(change)
-	if change == "" || a.busy() || a.Source == "" || !slices.Contains(p.apps, a) {
+	if change == "" || a.editor != nil || a.busy() || a.Source == "" || !slices.Contains(p.apps, a) {
 		return
 	}
 	a.change = ""

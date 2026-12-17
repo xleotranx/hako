@@ -7,6 +7,7 @@ import (
 
 	"github.com/xleotranx/hako/llm"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/xleotranx/wada-kit/contract/settings"
 	"github.com/xleotranx/wada-kit/native"
@@ -94,6 +95,7 @@ func (p *Plugin) newView(c *ui.Context, pal native.Palette) {
 					p.focus = false
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					native.Button(c.Key("report"), "New Excel report", native.ButtonSecondary).Height(32).OnClick(p.newReport)
 					ui.Spacer(c)
 					native.Button(c.Key("build"), "Build app", native.ButtonPrimary).Tooltip("Build app ⌘↵").Height(32).
 						Disabled(strings.TrimSpace(p.draft) == "" || p.needsKey()).OnClick(p.buildApp)
@@ -117,8 +119,30 @@ func (p *Plugin) newView(c *ui.Context, pal native.Palette) {
 }
 
 func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
+	if a.editor != nil {
+		p.workflowView(c, pal, a)
+		return
+	}
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().Height(40).Shrink(0).Padding(0, 14).Gap(6).AlignItems(ui.Center).BorderColor(pal.Hairline).BorderWidth(0, 0, 1, 0).Children(func() {
+			if !a.busy() && a.Source != "" {
+				native.Button(c.Key("data"), "Data & automation", native.ButtonGhost).Height(28).OnClick(a.edit)
+				if w := a.Workflow; w != nil {
+					if a.exec.writing {
+						ui.Spinner(c).Width(14).Height(14)
+					} else if w.Trigger != "" {
+						ui.Text(c, w.Trigger).FontSize(12).TextColor(pal.Muted)
+					}
+					native.Button(c.Key("run"), "Run now", native.ButtonSecondary).Height(28).Disabled(a.exec.writing).OnClick(func() { p.runReport(a, "Manual") })
+					if w.Revision != "" {
+						native.Button(c.Key("xlsx"), "Open report", native.ButtonGhost).Height(28).OnClick(func() {
+							if err := mygo.Shell.OpenPath(p.binding(a, w).Report); err != nil {
+								p.tell("Couldn't open report", err)
+							}
+						})
+					}
+				}
+			}
 			if a.busy() && !a.run.Empty() {
 				ui.Spinner(c).Width(14).Height(14)
 				ui.Text(c, stage(a)).FontSize(12).TextColor(pal.Muted)
