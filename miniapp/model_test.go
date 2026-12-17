@@ -48,7 +48,10 @@ func TestModel(t *testing.T) {
 	}
 	key := strings.TrimSpace(os.Getenv("OPENCODE_API_KEY"))
 	if key == "" {
-		t.Fatal("OPENCODE_API_KEY is not set")
+		key = strings.TrimSpace(os.Getenv("OPENCODE_GO_KEY"))
+		if key == "" {
+			t.Fatal("set OPENCODE_API_KEY or OPENCODE_GO_KEY")
+		}
 	}
 	requests := slices.Concat(requests, more)
 	ask := func(name string, thinking llm.Thinking, messages ...llm.Message) string {

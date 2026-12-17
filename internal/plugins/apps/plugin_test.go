@@ -240,3 +240,24 @@ func TestSettingsAndMissingKey(t *testing.T) {
 		t.Errorf("page = %q", r.fake.PageID)
 	}
 }
+
+func TestGoKeyStaysWithProvider(t *testing.T) {
+	r := start(t, t.TempDir())
+	t.Setenv(keyEnv, "")
+	t.Setenv(goKeyEnv, " go-test-key ")
+	r.loadKey()
+	if r.builder().APIKey != "" {
+		t.Fatal("sent Go credential to custom provider")
+	}
+	if err := r.baseURL.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if r.needsKey() || r.builder().APIKey != "go-test-key" {
+		t.Fatal("Go key not loaded")
+	}
+	t.Setenv(keyEnv, "legacy")
+	r.loadKey()
+	if r.builder().APIKey != "legacy" {
+		t.Fatal("lost precedence of original variable")
+	}
+}

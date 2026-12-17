@@ -255,8 +255,8 @@ func (p *Plugin) settings(c *ui.Context) {
 		})
 	}
 	hint := "It is kept in your Mac's Keychain."
-	if p.keyFromEnv {
-		hint = "Hako is using the key in " + keyEnv + "."
+	if p.keyFromEnv != "" && p.providerKey() != "" {
+		hint = "Hako is using the key in " + p.keyFromEnv + "."
 	}
 	field("API key", hint, func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {

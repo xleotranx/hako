@@ -24,6 +24,6 @@ package:
 	GOWORK=off go tool mygo build
 
 # dev runs a development build and rebuilds it as you edit. A line
-# OPENCODE_API_KEY=... in .env saves it from asking for the Keychain each time.
+# OPENCODE_GO_KEY or OPENCODE_API_KEY in .env avoids a Keychain prompt.
 dev:
 	set -a; if [ -f .env ]; then . ./.env; fi; set +a; GOWORK=off go tool mygo dev

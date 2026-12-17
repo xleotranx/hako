@@ -23,6 +23,7 @@ import (
 const (
 	pageID    = "apps.page"
 	keyEnv    = "OPENCODE_API_KEY"
+	goKeyEnv  = "OPENCODE_GO_KEY"
 	keychain  = "hako"
 	keySecret = "api_key"
 )
@@ -46,7 +47,7 @@ type Plugin struct {
 	modelDraft string
 	keyDraft   string
 	key        string // from the environment or the Keychain
-	keyFromEnv bool
+	keyFromEnv string
 	keyTask    kernel.Task
 	testTask   kernel.Task
 	testing    bool
@@ -111,11 +112,19 @@ func (p *Plugin) tell(title string, err error) {
 	p.host.Toast(ui.Toast{Title: title, Description: err.Error(), Type: native.ToastError})
 }
 
+func environmentKey() (string, string) {
+	for _, name := range []string{keyEnv, goKeyEnv} {
+		if key := strings.TrimSpace(os.Getenv(name)); key != "" {
+			return key, name
+		}
+	}
+	return "", ""
+}
+
 // loadKey takes the API key from the environment. Without one there it asks the
 // Keychain, which may have macOS ask the user.
 func (p *Plugin) loadKey() {
-	if p.key = strings.TrimSpace(os.Getenv(keyEnv)); p.key != "" {
-		p.keyFromEnv = true
+	if p.key, p.keyFromEnv = environmentKey(); p.key != "" {
 		return
 	}
 	if !mygo.App.IsReady() { // in a test
@@ -149,20 +158,27 @@ func (p *Plugin) saveKey() {
 			return
 		}
 	}
-	p.key, p.keyDraft, p.keyFromEnv, p.tested = key, key, false, ""
+	p.key, p.keyDraft, p.keyFromEnv, p.tested = key, key, "", ""
 	if key == "" {
-		p.key = strings.TrimSpace(os.Getenv(keyEnv))
-		p.keyFromEnv = p.key != ""
+		p.key, p.keyFromEnv = environmentKey()
 	}
 	p.host.Toast(ui.Toast{Title: "API key saved", Type: native.ToastSuccess})
 }
 
+// The Go-specific credential must stay with OpenCode Go when switching providers.
+func (p *Plugin) providerKey() string {
+	if p.keyFromEnv == goKeyEnv && llm.Endpoint(p.baseURL.Get()) != llm.Endpoint(llm.DefaultBaseURL) {
+		return ""
+	}
+	return p.key
+}
+
 func (p *Plugin) builder() builder.Builder {
-	return builder.Builder{Client: p.client, BaseURL: p.baseURL.Get(), APIKey: p.key, Model: p.model.Get()}
+	return builder.Builder{Client: p.client, BaseURL: p.baseURL.Get(), APIKey: p.providerKey(), Model: p.model.Get()}
 }
 
 // needsKey reports that no app can be built before the user adds a key.
-func (p *Plugin) needsKey() bool { return p.key == "" && !llm.IsLocalURL(p.baseURL.Get()) }
+func (p *Plugin) needsKey() bool { return p.providerKey() == "" && !llm.IsLocalURL(p.baseURL.Get()) }
 
 func (p *Plugin) testModel() {
 	if p.testing {
