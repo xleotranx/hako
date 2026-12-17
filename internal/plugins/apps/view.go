@@ -96,6 +96,7 @@ func (p *Plugin) newView(c *ui.Context, pal native.Palette) {
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 					native.Button(c.Key("report"), "New Excel report", native.ButtonSecondary).Height(32).OnClick(p.newReport)
+					native.Button(c.Key("inventory"), "Excel inventory", native.ButtonGhost).Height(32).OnClick(p.newInventory)
 					ui.Spacer(c)
 					native.Button(c.Key("build"), "Build app", native.ButtonPrimary).Tooltip("Build app ⌘↵").Height(32).
 						Disabled(strings.TrimSpace(p.draft) == "" || p.needsKey()).OnClick(p.buildApp)

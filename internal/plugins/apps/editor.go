@@ -40,12 +40,16 @@ type editor struct {
 }
 
 func (p *Plugin) newReport() {
+	p.template("Excel report", "A local Excel report from a folder or workbook.", reportView, defaultScript)
+	p.open.edit()
+}
+
+func (p *Plugin) template(title, request, source, script string) {
 	p.leave()
-	a := &app{App: store.App{ID: fmt.Sprintf("app-%d", time.Now().UnixNano()), Title: "Excel report", Request: "A local Excel report from a folder or workbook.", Source: reportView, Workflow: &store.Workflow{Script: defaultScript}}}
+	a := &app{App: store.App{ID: fmt.Sprintf("app-%d", time.Now().UnixNano()), Title: title, Request: request, Source: source, Workflow: &store.Workflow{Script: script}}}
 	p.apps = append([]*app{a}, p.apps...)
 	p.save(a)
 	p.show(a)
-	a.edit()
 }
 
 func (a *app) edit() {
@@ -126,7 +130,7 @@ func (p *Plugin) preview(a *app, e *editor) {
 func (p *Plugin) draftScript(e *editor) {
 	b := p.builder()
 	request := llm.Request{APIKey: b.APIKey, BaseURL: b.BaseURL, Model: b.Model, MaxTokens: 2000, Messages: []llm.Message{
-		{Role: "system", Content: "Write only a synchronous JavaScript function body without fences. Inputs are files (array of {name,size in bytes,extension,modified ISO}), rows (Excel array of objects keyed by header with string values) and args (object, normally empty). Return an array of flat objects with primitive cells for Excel. No APIs, imports, file contents or I/O. Never invent records."},
+		{Role: "system", Content: "Write only a synchronous JavaScript function body without fences. Inputs are files (array of {name,size in bytes,extension,modified ISO}), rows (Excel array of objects keyed by header with string values) previous (last saved Excel report rows as text), and args (object, normally empty). Return an array of flat objects with primitive cells for Excel. No APIs, imports, file contents or I/O. Never invent records."},
 		{Role: "user", Content: e.prompt},
 	}}
 	e.feedback = ""
@@ -182,7 +186,7 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 				})
 			}
 			heading("Report script")
-			note("JavaScript receives files (name, size, extension, modified), rows (first sheet, text values) and args. Return an array of objects.")
+			note("JavaScript receives files (name, size, extension, modified), rows (first sheet), previous (saved report) and args. Excel values are text. Return an array of objects.")
 			if !p.needsKey() {
 				ui.Row(c).FillWidth().Gap(8).Children(func() {
 					ui.TextInputBase(c.Key("askscript"), &e.prompt).Label("Describe report").Placeholder("Describe a new script, e.g. total bytes by extension").Width(0).Grow(1).Height(30).TextColor(pal.Text)

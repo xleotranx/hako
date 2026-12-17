@@ -44,7 +44,7 @@ var registry = []tool{
 		}
 		return result(rows, err)
 	}},
-	{"report.preview", miniapp.Tool{Signature: "report.preview({...}) → {rows: object[]}", About: "Run the app's JavaScript on files and rows without writing, passing arguments as args."}, func(ctx context.Context, b Binding, args Row) (Result, error) { return b.run(ctx, args, false, "") }},
+	{"report.preview", miniapp.Tool{Signature: "report.preview({...}) → {rows: object[]}", About: "Run the saved script on files, rows and previous report rows without writing, passing arguments as args."}, func(ctx context.Context, b Binding, args Row) (Result, error) { return b.run(ctx, args, false, "") }},
 	{"report.run", miniapp.Tool{Signature: "report.run({...}) → {rows: object[]}", About: "Run the saved JavaScript and replace the app's own report workbook.", Changes: true}, func(ctx context.Context, b Binding, args Row) (Result, error) { return b.run(ctx, args, true, "") }},
 }
 
@@ -112,6 +112,14 @@ func (b Binding) run(ctx context.Context, args Row, write bool, previous string)
 	if previous == fingerprint {
 		return Result{Fingerprint: fingerprint}, nil
 	}
+	// The prior workbook is available to stateful scripts but is never a watch input.
+	prior, err := Workbook(ctx, b.Report)
+	if errors.Is(err, os.ErrNotExist) {
+		prior = Rows{}
+	} else if err != nil {
+		return Result{}, err
+	}
+	input["previous"] = prior
 	table, err := transform(ctx, b.Script, input)
 	if err != nil {
 		return Result{}, err

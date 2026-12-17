@@ -238,7 +238,7 @@ func writeReport(ctx context.Context, path, expected string, rows Rows) (string,
 	if err != nil {
 		return "", err
 	}
-	if current != expected {
+	if current != "" && current != expected {
 		return "", errors.New("report edited externally; move it aside before running again")
 	}
 	if err = ctx.Err(); err != nil {

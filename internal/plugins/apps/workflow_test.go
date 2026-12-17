@@ -3,6 +3,7 @@ package apps
 import (
 	"github.com/xleotranx/hako/internal/engine"
 	"github.com/xleotranx/hako/internal/store"
+	"github.com/xleotranx/hako/openui"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,5 +92,42 @@ func TestReportEditor(t *testing.T) {
 	again.tt.Frame()
 	if again.open.Workflow.Revision == "" || !strings.Contains(strings.Join(again.tt.Texts(), " "), "sample.pdf") {
 		t.Fatal(again.tt.Texts())
+	}
+}
+
+func TestInventory(t *testing.T) {
+	r := start(t, t.TempDir())
+	r.press("Excel inventory")
+	r.h.Flush()
+	a := r.open
+	if problems := a.run.Problems(); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	save := func(action string, qty int) {
+		r.execute(a, openui.Fetch{Tool: "report.run", Mutation: true, Args: engine.Row{"action": action, "sku": "A1", "name": "Coffee", "quantity": qty}}, "Button", nil)
+		r.h.Flush()
+		r.tt.Frame()
+	}
+	save("save", 3)
+	if !r.tt.HasText("Coffee") {
+		t.Fatal(r.tt.Texts(), a.Workflow.History)
+	}
+	r.press("Edit")
+	if a.run.State()["$sku"] != "A1" || a.run.State()["$qty"] != 3.0 {
+		t.Fatal(a.run.State())
+	}
+	r.press("Save product")
+	r.h.Flush()
+	if len(a.Workflow.History) != 2 {
+		t.Fatal(a.Workflow.History)
+	}
+	save("save", 8)
+	rows, err := engine.Workbook(t.Context(), r.binding(a, a.Workflow).Report)
+	if err != nil || len(rows) != 1 || rows[0]["quantity"] != "8" {
+		t.Fatal(rows, err)
+	}
+	save("remove", 0)
+	if r.tt.HasText("Coffee") {
+		t.Fatal(r.tt.Texts(), a.Workflow.History)
 	}
 }

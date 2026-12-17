@@ -28,8 +28,8 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	// An interrupted Wasm instance may trap during cleanup.
 	defer func() {
 		if problem := recover(); problem != nil {
@@ -38,7 +38,7 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 		}
 		if ctx.Err() != nil {
 			rows = nil
-			err = ctx.Err()
+			err = context.Cause(ctx)
 		}
 	}()
 	// QuickJS mounts its working directory. Never expose the host's working tree.
@@ -52,8 +52,11 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 		return nil, err
 	}
 	defer vm.Close()
+	// Compilation is a one-time cost. Charge only script evaluation to the deadline.
+	deadline := time.AfterFunc(3*time.Second, func() { cancel(context.DeadlineExceeded) })
+	defer deadline.Stop()
 	quoted, _ := json.Marshal(string(data))
-	code := "JSON.stringify((function({files,rows,args}){\n" + body + "\n})(JSON.parse(" + string(quoted) + ")))"
+	code := "JSON.stringify((function({files,rows,previous,args}){\n" + body + "\n})(JSON.parse(" + string(quoted) + ")))"
 	v, err := vm.Eval("report.js", qjs.Code(code))
 	if err != nil {
 		return nil, err
