@@ -4,8 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
+
 	"reflect"
 	"slices"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/xleotranx/hako/builder"
+	"github.com/xleotranx/hako/internal/engine"
 	"github.com/xleotranx/hako/internal/store"
 	"github.com/xleotranx/hako/miniapp"
 	"github.com/xleotranx/hako/openui"
@@ -30,19 +34,20 @@ const (
 
 // app is an app the user built, or that is being built.
 type app struct {
-	editor    *editor
-	exec      execution
-	store.App // Source is "" until it is first built
-	run       *miniapp.App
-	scope     *kernel.Scope // of the request that is running, or nil
-	since     time.Time     // when that started
-	checking  bool          // the first answer is there to use, and is being checked
-	err       string
-	retry     func() // what to do again after err, or nil
-	undo      string // the program before the last change, or ""
-	change    string // the draft of the next change
-	task      kernel.Task
-	saveTask  kernel.Task
+	editor       *editor
+	exec         execution
+	store.App    // Source is "" until it is first built
+	run          *miniapp.App
+	scope        *kernel.Scope // of the request that is running, or nil
+	since        time.Time     // when that started
+	checking     bool          // the first answer is there to use, and is being checked
+	err          string
+	retry        func() // what to do again after err, or nil
+	undoWorkflow *store.Workflow
+	undo         string // the program before the last change, or ""
+	change       string // the draft of the next change
+	task         kernel.Task
+	saveTask     kernel.Task
 }
 
 func (a *app) busy() bool { return a.scope != nil }
@@ -65,7 +70,12 @@ func (h host) Event(e openui.Event) {
 		ask += "\nWhat they entered: " + clip(string(data), 8000)
 	}
 	ask += "\nPut your answer on the page."
-	h.p.ctx.Post(func() { h.p.changeApp(h.a, ask) })
+	h.p.ctx.Post(func() {
+		a := h.a
+		if !a.busy() && a.Source != "" && a.Workflow == nil && slices.Contains(h.p.apps, a) {
+			h.p.write(a, ask, false)
+		}
+	})
 }
 
 func (h host) Changed() {
@@ -183,17 +193,17 @@ func (p *Plugin) buildApp() {
 	a := &app{App: store.App{ID: fmt.Sprintf("app-%d", time.Now().UnixNano()), Title: "New app", Request: request}}
 	p.apps = slices.Insert(p.apps, 0, a)
 	p.show(a)
-	p.write(a, "")
+	p.write(a, "", true)
 }
 
 // changeApp has the model change a, whose data stays.
 func (p *Plugin) changeApp(a *app, change string) {
 	change = strings.TrimSpace(change)
-	if change == "" || a.editor != nil || a.busy() || a.Source == "" || !slices.Contains(p.apps, a) {
+	if change == "" || a.exec.writing || a.editor != nil || a.busy() || a.Source == "" || !slices.Contains(p.apps, a) {
 		return
 	}
 	a.change = ""
-	p.write(a, change)
+	p.write(a, change, true)
 }
 
 // stop gives up the request that is running. What was there before it stays.
@@ -214,23 +224,36 @@ func (p *Plugin) stop(a *app) {
 
 // write has the model write the program of a, or change the one there is. The
 // first answer is the user's to use while the model checks it.
-func (p *Plugin) write(a *app, change string) {
+func (p *Plugin) write(a *app, change string, userRequest bool) {
 	scope := p.ctx.NewScope()
 	a.scope, a.since, a.checking, a.err = scope, time.Now(), false, ""
-	a.retry = func() { p.write(a, change) }
+	a.retry = func() { p.write(a, change, userRequest) }
 	base, b := a.Source, p.builder()
+	previous := a.Workflow
+	g := generation{base: base, current: previous, report: p.binding(a, &store.Workflow{}).Report, inbox: p.inbox(a)}
+	if previous != nil {
+		g.folder, g.workbook = previous.Folder, previous.Workbook
+	}
+	instruction := change
+	if base == "" {
+		instruction = a.Request
+	}
+	if userRequest {
+		g.inputs(instruction)
+	}
 
 	use := func(src string) {
 		a.run.SetProgram(src, false)
-		a.Source, a.undo = src, base
+		a.Source, a.undo, a.undoWorkflow = src, base, previous
 		a.Title = cmp.Or(a.run.Title(), "Untitled app")
 		p.save(a)
 	}
 	job := builder.Job{
-		Request: a.Request, Base: base, Change: change,
+		Request: a.Request, Base: base, Change: change, System: g.prompt(),
 		Drawing: latest(scope, func(src string) {
 			if a.scope == scope && !a.checking {
-				a.run.SetProgram(src, true)
+				view, _, _ := splitReply(src)
+				a.run.SetProgram(view, true)
 			}
 		}),
 		Usable: func(src string) {
@@ -242,15 +265,25 @@ func (p *Plugin) write(a *app, change string) {
 			})
 		},
 	}
-	if a.Workflow != nil {
-		job.System = workflowPrompt()
-	}
-	kernel.Go(scope, &a.task, func(ctx context.Context) (string, error) { return b.Build(ctx, job) }, func(src string, err error) {
+	kernel.Go(scope, &a.task, func(ctx context.Context) (string, error) {
+		job.Compile = func(reply string) (string, bool, error) { return g.compile(ctx, reply) }
+		src, err := b.Build(ctx, job)
+		if err != nil || g.next == nil {
+			return src, err
+		}
+		if g.report == "" {
+			return "", errors.New("no data directory for this app")
+		}
+		if g.next.Folder == g.inbox {
+			if err = os.MkdirAll(g.inbox, 0700); err != nil {
+				return "", err
+			}
+		}
+		return src, nil
+	}, func(src string, err error) {
 		a.scope, a.checking = nil, false
 		scope.Dispose()
-		if a.Workflow != nil {
-			defer a.run.Refresh()
-		}
+
 		if err != nil {
 			a.err = errorText(err)
 			if a.Source == "" {
@@ -260,7 +293,22 @@ func (p *Plugin) write(a *app, change string) {
 			return
 		}
 		a.retry = nil
-		if src != a.Source {
+		if g.next != nil {
+			a.disposeRuns()
+			a.Workflow = g.next
+			use(src)
+			p.arm(a)
+			if previous == nil {
+				p.execute(a, openui.Fetch{Tool: "report.run", Mutation: true}, "Setup", func(_ engine.Result, err error) {
+					if err == nil {
+						p.tellDone(a, a.Title+" is ready", native.ToastSuccess)
+					}
+				})
+				return
+			} else {
+				a.run.Refresh()
+			}
+		} else if src != a.Source {
 			use(src)
 		}
 		p.tellDone(a, a.Title+" is ready", native.ToastSuccess)
@@ -307,11 +355,21 @@ func (p *Plugin) tellDone(a *app, title, kind string) {
 
 // undo goes back to the program before the last change. The user's data stays.
 func (p *Plugin) undo(a *app) {
-	if a.undo == "" || a.busy() {
+	if a.undo == "" || a.busy() || a.exec.writing {
 		return
+	}
+	if a.Workflow != a.undoWorkflow {
+		if a.undoWorkflow != nil && a.Workflow != nil {
+			a.undoWorkflow.History, a.undoWorkflow.Revision = a.Workflow.History, a.Workflow.Revision
+			a.undoWorkflow.Fingerprint = ""
+		}
+		a.disposeRuns()
+		a.Workflow = a.undoWorkflow
+		p.arm(a)
 	}
 	a.Source, a.undo, a.err = a.undo, "", ""
 	a.run.SetProgram(a.Source, false)
+	a.run.Refresh()
 	a.Title = cmp.Or(a.run.Title(), a.Title)
 	p.save(a)
 }

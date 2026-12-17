@@ -9,7 +9,6 @@ import (
 
 	"github.com/xleotranx/hako/internal/engine"
 	"github.com/xleotranx/hako/internal/store"
-	"github.com/xleotranx/hako/miniapp"
 	"github.com/xleotranx/hako/openui"
 	"github.com/xleotranx/wada-kit/kernel"
 )
@@ -74,7 +73,7 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 				var message string
 				if err != nil {
 					message = clip(err.Error(), 180)
-					if origin == "Watch" || origin == "Timer" {
+					if origin == "Watch" || origin == "Timer" || origin == "Setup" && w.Trigger != "" {
 						w.Trigger = ""
 						if a.editor != nil {
 							a.editor.draft.Trigger = ""
@@ -162,6 +161,9 @@ func (a *app) disposeRuns() {
 	a.exec = execution{}
 }
 
-func workflowPrompt() string {
-	return miniapp.Prompt(engine.Tools()...) + "\nToday is " + time.Now().Format(time.DateOnly) + ". Use the bound resources. Never send resource values through @ToAssistant or @OpenUrl. The report script is configured separately in Data & automation."
+func (p *Plugin) inbox(a *app) string {
+	if p.store.Dir == "" || !filepath.IsLocal(a.ID) || filepath.Base(a.ID) != a.ID {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p.store.Dir), "Inboxes", a.ID)
 }

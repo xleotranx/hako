@@ -18,7 +18,7 @@ var ideas = []struct{ label, ask string }{
 	{"Habit tracker", "A habit tracker. I add habits, tick each one off for today, and see my streaks."},
 	{"Split a bill", "Split a restaurant bill between friends, with a tip."},
 	{"Client list", "A list of clients with name, company, email and status. I can search, filter by status, add, edit and delete."},
-	{"Spending", "Track what I spend, by category, with a chart for this month."},
+	{"File report", "Create an inbox and watch it. Automatically generate an Excel report of file names, sizes and types. Show totals and a chart by extension."},
 }
 
 // titleBar goes to the settings and back.
@@ -85,11 +85,11 @@ func (p *Plugin) newView(c *ui.Context, pal native.Palette) {
 		ui.Column(c).FillWidth().MaxWidth(640).Gap(18).Children(func() {
 			ui.Column(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "What app do you need?").FontSize(26).FontWeight(600).TextColor(pal.Text)
-				ui.Text(c, "Describe it, and Hako builds it. It stays here with what you enter in it.").FontSize(14).TextColor(pal.Muted)
+				ui.Text(c, "Describe the app, its data and when it should run. Include a folder or Excel path if needed.").FontSize(14).TextColor(pal.Muted)
 			})
 			ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Radius(15).Background(pal.Raised).Border(1, pal.Hairline).Children(func() {
 				box := ui.TextAreaBase(c.Key("draft"), &p.draft).Label("New app").FillWidth().Height(96).FontSize(16).TextColor(pal.Text).
-					Placeholder("A list of plants that tells me which ones to water today")
+					Placeholder("Watch ~/Downloads and update an Excel report whenever files change")
 				if p.focus {
 					box.Focus()
 					p.focus = false
@@ -135,6 +135,13 @@ func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
 						ui.Text(c, w.Trigger).FontSize(12).TextColor(pal.Muted)
 					}
 					native.Button(c.Key("run"), "Run now", native.ButtonSecondary).Height(28).Disabled(a.exec.writing).OnClick(func() { p.runReport(a, "Manual") })
+					if w.Folder != "" && w.Folder == p.inbox(a) {
+						native.Button(c.Key("inbox"), "Open inbox", native.ButtonGhost).Height(28).OnClick(func() {
+							if err := mygo.Shell.OpenPath(w.Folder); err != nil {
+								p.tell("Couldn’t open inbox", err)
+							}
+						})
+					}
 					if w.Revision != "" {
 						native.Button(c.Key("xlsx"), "Open report", native.ButtonGhost).Height(28).OnClick(func() {
 							if err := mygo.Shell.OpenPath(p.binding(a, w).Report); err != nil {
@@ -152,7 +159,7 @@ func (p *Plugin) appView(c *ui.Context, pal native.Palette, a *app) {
 			if a.busy() {
 				native.Button(c.Key("stop"), "Stop", native.ButtonSecondary).Height(28).Padding(0, 12).OnClick(func() { p.stop(a) })
 			}
-			if a.undo != "" && !a.busy() {
+			if a.undo != "" && !a.busy() && !a.exec.writing {
 				native.Button(c.Key("undo"), "Undo change", native.ButtonGhost).Height(28).Padding(0, 8).OnClick(func() { p.undo(a) })
 			}
 			if a.Source != "" {
@@ -213,7 +220,7 @@ func (p *Plugin) changeView(c *ui.Context, pal native.Palette, a *app) {
 		ui.TextInputBase(c.Key("change"), &a.change).Label("Change this app").Width(0).Grow(1).Height(34).FontSize(15).TextColor(pal.Text).
 			Placeholder("Change this app…").OnSubmit(send)
 		b := native.Button(c.Key("send"), "", native.ButtonPrimary).Label("Send").Tooltip("Send").Radius(17).Padding(0).Width(34).Height(34).Center().Shrink(0).
-			Disabled(a.busy() || strings.TrimSpace(a.change) == "")
+			Disabled(a.busy() || a.exec.writing || strings.TrimSpace(a.change) == "")
 		b.Children(func() { ui.Icon(c, iconSend()).Width(15).Height(15).TextColor(pal.Bg) })
 		b.OnClick(send)
 	})

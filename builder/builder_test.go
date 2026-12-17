@@ -79,3 +79,16 @@ func TestNoAppAndNoChange(t *testing.T) {
 	}
 	cancel()
 }
+
+func TestCompileRepairsBeforePublishing(t *testing.T) {
+	b, bodies := model(t, "incomplete", "complete")
+	src, err := b.Build(t.Context(), Job{Request: "automate", Compile: func(raw string) (string, bool, error) {
+		if raw == "incomplete" {
+			return "", true, errors.New("missing script")
+		}
+		return counter, true, nil
+	}, Usable: func(string) { t.Fatal("published before host validation") }})
+	if err != nil || src != counter || len(*bodies) != 2 || !strings.Contains((*bodies)[1], "missing script") {
+		t.Fatal(src, err)
+	}
+}

@@ -37,6 +37,11 @@ type Job struct {
 	Change  string // what to change in Base
 	System  string // the system prompt, or "" for SystemPrompt
 
+	// Compile optionally handles a host-specific reply format. Return handled
+	// false for ordinary OpenUI. A handled error requests a corrected reply
+	// from the model, so its text must be safe to share with the provider.
+	Compile func(reply string) (source string, handled bool, err error)
+
 	// Drawing, unless nil, gets all that has come so far of a new app, to draw
 	// while streaming. A change is not shown before it is whole.
 	Drawing func(src string)
@@ -81,6 +86,22 @@ func (b Builder) Build(ctx context.Context, job Job) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if job.Compile != nil {
+		for attempt := 0; ; attempt++ {
+			src, handled, problem := job.Compile(reply)
+			if !handled {
+				break
+			}
+			if problem == nil || attempt == 2 {
+				return src, problem
+			}
+			msgs = append(msgs, llm.Message{Role: "assistant", Content: reply}, llm.Message{Role: "user", Content: "Correct the complete app and return it again. " + problem.Error()})
+			reply, err = ask(msgs, llm.ThinkNot, nil)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 	draft := openui.Merge(job.Base, reply)
 	if draft == job.Base && job.Base != "" {
