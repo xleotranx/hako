@@ -70,16 +70,39 @@ Try this in **New app** with a model connected.
 In **Excel** mode, **Open workbook** opens the app-owned database. Changes
 saved in a spreadsheet editor appear in Hako within a few seconds while it
 runs. **Reload** checks immediately. The first column is the unique key.
-Keep one sheet, the original header order and plain values. If a key is
+Keep the original sheets, header order and plain values. If a key is
 duplicated or headers change, correct the workbook to resume syncing.
 
 The app checks the workbook revision before saving. If it changed on disk,
 review the refreshed record before retrying. Finish editing in one place
-before switching editors. This is a single-user table. Each app save rebuilds
-the worksheet from values, so keep formulas and custom formatting in a
+before switching editors. This is a single-user workbook. Each app save rebuilds
+the worksheets from values, so keep formulas and custom formatting in a
 separate file. Hako keeps the most recently accepted external workbook in
 `Reports/Backups`. Ordinary generated reports still protect the output
 against external changes.
+
+### Track sales across sheets
+
+> Build a sales and inventory app with one Excel workbook containing Products,
+> Customers and Orders. Show revenue and available stock. Let me add, edit
+> and delete orders and adjust stock automatically.
+
+Hako creates three linked sheets. Each order references one product SKU and
+one customer ID. Enter opening stock before sales. Hako calculates available
+stock from opening stock minus current orders, so changing a product on an
+order returns units to the original SKU. Deleting an order restores stock.
+The app copies the selling price into each new order and keeps historical
+prices when you change the catalog price.
+
+For direct edits in Excel, enter an order ID, SKU, customer ID, whole positive
+quantity and unit price. Hako recalculates `stock` and `total` while open.
+Fix unknown IDs or oversold quantities in Excel before continuing. Close
+and reopen the file to see values written by Hako.
+
+Multi-sheet scripts receive `previous` as an object keyed by sheet name.
+Return all sheets together, including unchanged rows. Hako checks the keys
+and workbook revision before replacing the file. The view queries each
+sheet separately with `Query("report.list", {sheet: "Products"}, {rows: []})`.
 
 ## Run a local Excel app
 
@@ -195,4 +218,12 @@ and checks search, totals, updates, deletion and invalid input.
 
 ```sh
 HAKO_LIVE_INVENTORY="$(mktemp -d)" GOWORK=off go test -count=1 -v -timeout 3m ./internal/plugins/apps -run '^TestLiveInventory$'
+```
+
+The live sales test generates a three-sheet app from one prompt. It exercises
+the order controls and verifies stock, sale prices and order totals in the
+workbook, including rejected orders and cancelled deletion.
+
+```sh
+HAKO_LIVE_SALES="$(mktemp -d)" GOWORK=off go test -count=1 -v -timeout 4m ./internal/plugins/apps -run '^TestLiveSales$'
 ```

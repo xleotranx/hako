@@ -48,25 +48,7 @@ func verifyInventory(t *testing.T, r *rig, wait func(time.Duration, func() bool)
 		t.Fatal("no Excel sync", a.Workflow.Trigger)
 	}
 	path := r.binding(a, a.Workflow).Report
-	click := func(name string) {
-		t.Helper()
-		r.tt.Frame()
-		for _, x := range r.tt.AccessAll() {
-			if x.Name == name && x.Role != ui.RoleText && x.Role != ui.RoleGroup && x.Role != ui.RoleColumnHeader {
-				r.tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
-				r.tt.Frame()
-				return
-			}
-		}
-		t.Fatal("no control", name, r.tt.Texts())
-	}
-	enter := func(name, text string) {
-		t.Helper()
-		click(name)
-		r.tt.Key(ui.Cmd, ui.KeyA)
-		r.tt.Type(text)
-		r.tt.Frame()
-	}
+	click, enter := r.control, r.enter
 	save := func() {
 		t.Helper()
 		click("Save")
@@ -160,4 +142,24 @@ func verifyInventory(t *testing.T, r *rig, wait func(time.Duration, func() bool)
 	}
 	add("D4", "Milk", "2", "3.25")
 	check("$35.00", "B2/Tea/10/2", "C3/Cocoa/2/4.25", "D4/Milk/2/3.25")
+}
+
+func (r *rig) control(name string) {
+	r.t.Helper()
+	r.tt.Frame()
+	for _, x := range r.tt.AccessAll() {
+		if x.Name == name && x.Role != ui.RoleText && x.Role != ui.RoleGroup && x.Role != ui.RoleColumnHeader {
+			r.tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+			r.tt.Frame()
+			return
+		}
+	}
+	r.t.Fatal("no control", name, r.tt.Texts())
+}
+func (r *rig) enter(name, text string) {
+	r.t.Helper()
+	r.control(name)
+	r.tt.Key(ui.Cmd, ui.KeyA)
+	r.tt.Type(text)
+	r.tt.Frame()
 }
