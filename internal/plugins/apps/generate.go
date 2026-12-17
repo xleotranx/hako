@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,10 +51,11 @@ Rules for this format:
 `
 
 type spec struct {
-	Columns  []string `json:"columns,omitempty"`
-	Folder   string   `json:"folder"`
-	Workbook bool     `json:"workbook"`
-	Trigger  string   `json:"trigger"`
+	Sheets   map[string][]string `json:"sheets,omitempty"`
+	Columns  []string            `json:"columns,omitempty"`
+	Folder   string              `json:"folder"`
+	Workbook bool                `json:"workbook"`
+	Trigger  string              `json:"trigger"`
 }
 
 // Only the user's text and existing bindings can supply external paths. A
@@ -65,6 +67,7 @@ type generation struct {
 	next                            *store.Workflow
 	dynamic                         bool
 	database                        bool
+	multi, sales                    bool
 	search                          bool
 }
 
@@ -78,6 +81,9 @@ func (g *generation) inputs(request string) {
 	g.dynamic = requiresWorkflow.MatchString(request)
 	lower := strings.ToLower(request)
 	g.database = strings.Contains(lower, "excel") && (strings.Contains(lower, "database") || strings.Contains(lower, "inventory")) && !strings.Contains(lower, ".xlsx")
+	g.sales = strings.Contains(lower, "excel") && !strings.Contains(lower, ".xlsx") && strings.Contains(lower, "order") && strings.Contains(lower, "product") && strings.Contains(lower, "customer") && (strings.Contains(lower, "stock") || strings.Contains(lower, "inventory"))
+	g.multi = g.sales || strings.Contains(lower, "multiple sheets") || strings.Contains(lower, "multiple excel sheets") || strings.Contains(lower, "multiple worksheets")
+	g.database = g.database || g.multi
 	g.search = strings.Contains(lower, "search") && !strings.Contains(lower, "remove search")
 	if g.database {
 		g.dynamic = true
@@ -116,11 +122,23 @@ func (g *generation) inputs(request string) {
 func (g *generation) prompt() string {
 	text := miniapp.Prompt(engine.Tools()...) + "\nToday is " + time.Now().Format(time.DateOnly) + "." + instructions
 	text += fmt.Sprintf("\nAvailable external inputs: folder=%t, workbook=%t. Use inbox if a folder is required but unavailable.", g.folder != "", g.workbook != "")
-	if g.database {
+	if g.database && !g.multi {
 		text += "\nThis request requires trigger Excel and columns with a unique key first."
 	}
-	if g.search && (g.database || g.current != nil && len(g.current.Columns) > 0) {
+	if g.search && !g.multi && (g.database || g.current != nil && len(g.current.Columns) > 0) {
 		text += "\nSearch requested. Include Input(\"Search\", $query, \"Search records\", \"search\") above the table. Use shown = @Search(data.rows, $query) for all table columns and actions. Keep summary metrics based on unfiltered data."
+	}
+	if g.multi || (g.current != nil && len(g.current.Sheets) > 0) {
+		text += `
+MULTIPLE WORKSHEETS: override all single-table instructions. Use trigger Excel, no columns field, and sheets mapping each exact sheet name to its ordered headers, unique key first. Query each sheet separately: products = Query("report.list", {sheet: "Products"}, {rows: []}). JavaScript receives previous as an OBJECT keyed by sheet name. Each value is an array of rows. Return the entire OBJECT on every action including no action. Use Mutation("report.run", {action: "saveProduct", ...}) etc. Modify only the intended records. Use tabs. Use dedicated form variables for each tab, label text inputs exactly as requested. Edit loads form via @Set. Use Button's confirm for deletion and a dedicated delete ID state set immediately before @Run. Only reset form after success. Never put inline JS in the view.
+`
+		if g.sales || (g.current != nil && reflect.DeepEqual(g.current.Sheets, engine.SalesSheets())) {
+			meta, _ := json.Marshal(spec{Folder: "none", Trigger: "Excel", Sheets: engine.SalesSheets()})
+			text += "Use exactly this metadata line:\n" + string(meta) + `
+Use these exact action names and arguments for BOTH UI mutations and JS: saveProduct {sku,name,opening,price}, saveCustomer {id,name,email}, saveOrder {id,sku,customerId,quantity}, deleteProduct {sku}, deleteCustomer {id}, deleteOrder {id}. The action name is args.action. Each Save adds when the key is absent and replaces the matching row when it exists. IDs cannot be renamed. No originalId, originalSku or edit flags. Edit buttons only populate fields. For example, save = Mutation("report.run", {action:"saveOrder",id:$orderId,sku:$orderSku,customerId:$buyer,quantity:$quantity}). The submit action must start with @Run(save). Put paired table buttons in separate Cols. Do not implement separate stock calculations or stock checks in JavaScript.
+Hako automatically computes Products.stock = opening minus all current order quantities per SKU, and Orders.total = quantity times unitPrice. Include stock and total as placeholders on new rows. Do not adjust opening on order changes. Hako rejects overselling, invalid references and deleting referenced records. JS implements CRUD by key, preserves all other rows, validates inputs, and copies product price to order unitPrice on creation or SKU switch. Keep the original unitPrice for same-SKU edits. Quantities are whole numbers. Keep keys as text. No-action returns previous. Do not add fabricated data. Use simple text fields, not numeric steppers. Use literal tool names, no unsupported functions.
+`
+		}
 	}
 	if w := g.current; w != nil {
 		mode := "none"
@@ -134,7 +152,7 @@ func (g *generation) prompt() string {
 		if trigger == "" {
 			trigger = "Manual"
 		}
-		meta, _ := json.Marshal(spec{Columns: w.Columns, Folder: mode, Workbook: w.Workbook != "", Trigger: trigger})
+		meta, _ := json.Marshal(spec{Sheets: w.Sheets, Columns: w.Columns, Folder: mode, Workbook: w.Workbook != "", Trigger: trigger})
 		text += "\nExisting workflow to preserve or edit:\n" + divider + "\n" + string(meta) + "\n" + w.Script
 	}
 	return text
@@ -167,6 +185,18 @@ func (g *generation) parse(raw string) (*store.Workflow, error) {
 		}
 		w.Workbook = g.workbook
 	}
+	if g.multi && len(s.Sheets) == 0 {
+		return nil, errors.New("use sheets metadata for a multi-sheet Excel database")
+	}
+	if g.sales && !reflect.DeepEqual(s.Sheets, engine.SalesSheets()) {
+		return nil, errors.New("use the exact Products, Customers and Orders schema provided")
+	}
+	if len(s.Sheets) > 0 && (w.Trigger != "Excel" || len(s.Columns) > 0) {
+		return nil, errors.New("use Excel with sheets instead of columns")
+	}
+	if g.current != nil && len(g.current.Sheets) > 0 && !reflect.DeepEqual(g.current.Sheets, s.Sheets) {
+		return nil, errors.New("preserve the existing sheet names and columns")
+	}
 	if g.database && w.Trigger != "Excel" {
 		return nil, errors.New("use trigger Excel with columns and no folder for the editable workbook")
 	}
@@ -180,6 +210,13 @@ func (g *generation) parse(raw string) (*store.Workflow, error) {
 	case "Excel":
 		if w.Folder != "" || w.Workbook != "" {
 			return nil, errors.New("the Excel trigger uses the app workbook, with folder none and workbook false")
+		}
+		if len(s.Sheets) > 0 {
+			if err := engine.CheckSheets(s.Sheets); err != nil {
+				return nil, err
+			}
+			w.Sheets = s.Sheets
+			break
 		}
 		if err := engine.CheckColumns(s.Columns); err != nil {
 			return nil, err
@@ -265,12 +302,27 @@ func (g *generation) compile(ctx context.Context, reply string) (string, bool, e
 	if w.Trigger == "Excel" && strings.Contains(src, "@Count(@Each(") {
 		return "", true, errors.New("count matches using @Sum(@Each(..., condition ? 1 : 0))")
 	}
+	if reflect.DeepEqual(w.Sheets, engine.SalesSheets()) {
+		if strings.Contains(src, "originalId") || strings.Contains(src, "originalSku") {
+			return "", true, errors.New("save by unique key without originalId or originalSku; new keys insert and existing keys update")
+		}
+	}
 	if err = checkView(src); err != nil {
 		return "", true, err
 	}
-	// Validate with empty data only. Never include private rows or VM errors
+	// Validate with empty or synthetic data only. Never include private rows or VM errors
 	// produced from local data in a repair request.
-	if err = engine.CheckScript(ctx, w.Script, w.Columns); err != nil {
+	if len(w.Sheets) > 0 {
+		for name := range w.Sheets {
+			if !strings.Contains(src, "\""+name+"\"") {
+				return "", true, fmt.Errorf("include a report.list query for sheet %s", name)
+			}
+		}
+		err = (engine.Binding{Sheets: w.Sheets, Script: w.Script}).CheckSheetScript(ctx)
+	} else {
+		err = engine.CheckScript(ctx, w.Script, w.Columns)
+	}
+	if err != nil {
 		return "", true, fmt.Errorf("fix the script for empty inputs and args: %w", err)
 	}
 	g.next = w

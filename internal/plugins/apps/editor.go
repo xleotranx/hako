@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,6 +139,10 @@ func (p *Plugin) draftScript(e *editor) {
 		{Role: "system", Content: "Write only a synchronous JavaScript function body without fences. Inputs are files (array of {name,size in bytes,extension,modified ISO}), rows (Excel array of objects keyed by header with string values) previous (last saved Excel report rows as text), and args (object, normally empty). Return an array of flat objects with primitive cells for Excel. No APIs, imports, file contents or I/O. Never invent records."},
 		{Role: "user", Content: e.prompt},
 	}}
+	if len(e.draft.Sheets) > 0 {
+		schema, _ := json.Marshal(e.draft.Sheets)
+		request.Messages[0].Content = "Write a synchronous JavaScript function body only. Inputs previous (an object of arrays of rows keyed by sheet name) and args. Preserve the existing action arguments and unaffected rows. Return an object with all sheets even if empty. No I/O. Schema: " + string(schema) + "\nCurrent script:\n" + original
+	}
 	e.feedback = ""
 	kernel.Go(p.ctx, &e.task, func(ctx context.Context) (string, error) {
 		text, _, err := b.Client.Stream(ctx, request, func(string) {})
@@ -177,7 +183,12 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 		ui.Column(c).FillWidth().Padding(18).Gap(12).Children(func() {
 			heading := func(s string) { ui.Text(c, s).FontSize(14).FontWeight(600).TextColor(pal.Text) }
 			note := func(s string) { ui.Text(c, s).FontSize(12.5).TextColor(pal.Muted).FillWidth() }
-			if len(w.Columns) > 0 {
+			if len(w.Sheets) > 0 {
+				heading("Excel workbook")
+				for _, name := range slices.Sorted(maps.Keys(w.Sheets)) {
+					note(name + "  ·  " + strings.Join(w.Sheets[name], ", "))
+				}
+			} else if len(w.Columns) > 0 {
 				heading("Excel database")
 				note("Use Open workbook to edit plain values on the single sheet. Keep these columns in order: " + strings.Join(w.Columns, ", "))
 			} else {
@@ -199,7 +210,11 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 				}
 			}
 			heading("Report script")
-			note("JavaScript receives files (name, size, extension, modified), rows (first sheet), previous (saved report) and args. Excel values are text. Return an array of objects.")
+			if len(w.Sheets) > 0 {
+				note("JavaScript receives the saved sheets in previous and the action in args. Return every sheet as an array of records keyed by sheet name.")
+			} else {
+				note("JavaScript receives files (name, size, extension, modified), rows (first sheet), previous (saved report) and args. Excel values are text. Return an array of objects.")
+			}
 			if !p.needsKey() {
 				ui.Row(c).FillWidth().Gap(8).Children(func() {
 					ui.TextInputBase(c.Key("askscript"), &e.prompt).Label("Describe report").Placeholder("Describe a new script, e.g. total bytes by extension").Width(0).Grow(1).Height(30).TextColor(pal.Text)
@@ -220,7 +235,7 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 				}
 				ui.Text(c, e.feedback).FillWidth().FontSize(13).TextColor(color)
 			}
-			if len(w.Columns) > 0 {
+			if w.Trigger == "Excel" {
 				note("Hako checks for saved Excel edits every two seconds while open.")
 			} else {
 				heading("Run while Hako is open")

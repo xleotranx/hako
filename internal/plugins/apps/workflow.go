@@ -23,7 +23,7 @@ type execution struct {
 }
 
 func (p *Plugin) binding(a *app, w *store.Workflow) engine.Binding {
-	b := engine.Binding{Columns: w.Columns, Folder: w.Folder, Workbook: w.Workbook, Script: w.Script, Revision: w.Revision}
+	b := engine.Binding{Sheets: w.Sheets, Columns: w.Columns, Folder: w.Folder, Workbook: w.Workbook, Script: w.Script, Revision: w.Revision}
 	if p.store.Dir != "" && filepath.IsLocal(a.ID) && filepath.Base(a.ID) == a.ID {
 		b.Report = filepath.Join(filepath.Dir(p.store.Dir), "Reports", a.ID+".xlsx")
 	}
@@ -94,7 +94,9 @@ func (p *Plugin) execute(a *app, f openui.Fetch, origin string, done func(engine
 					w.Revision, w.Fingerprint = r.Revision, r.Fingerprint
 					n := len(r.Data["rows"].([]any))
 					message = fmt.Sprintf("Saved %d rows", n)
-					if n == 1 {
+					if len(w.Sheets) > 0 {
+						message = fmt.Sprintf("Saved %d sheets", n)
+					} else if n == 1 {
 						message = "Saved 1 row"
 					}
 				}

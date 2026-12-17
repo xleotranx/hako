@@ -149,3 +149,19 @@ return rows.map(r => ({name:r.name, bytes:Number(r.bytes) * 2}))`)
 		t.Fatal(err, orig)
 	}
 }
+
+func TestSalesWorkflowSchema(t *testing.T) {
+	var g generation
+	g.inputs("Sales and inventory app with Excel sheets for products, customers and orders. Automatically update stock.")
+	if !g.sales || !g.multi || !g.database {
+		t.Fatal("missing sales workflow")
+	}
+	for _, meta := range []string{
+		`{"folder":"none","trigger":"Excel","columns":["id"]}`,
+		`{"folder":"none","trigger":"Excel","sheets":{"Products":["sku"],"Customers":["id"],"Orders":["id"]}}`,
+	} {
+		if _, err := g.parse(meta + "\nreturn previous"); err == nil {
+			t.Fatal("accepted incompatible schema", meta)
+		}
+	}
+}
