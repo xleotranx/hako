@@ -1,0 +1,113 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/xleotranx/hako/miniapp"
+)
+
+type Binding struct {
+	Folder, Workbook, Report, Revision, Script string
+}
+
+type Result struct {
+	Data                  Row
+	Revision, Fingerprint string
+}
+
+type tool struct {
+	name string
+	spec miniapp.Tool
+	call func(context.Context, Binding, Row) (Result, error)
+}
+
+var registry = []tool{
+	{"folder.list", miniapp.Tool{Signature: "folder.list({}) → {rows: {name, size, extension, modified}[]}", About: "Connected folder metadata, bytes and UTC timestamps."}, func(ctx context.Context, b Binding, _ Row) (Result, error) {
+		rows, err := Folder(ctx, b.Folder)
+		return result(rows, err)
+	}},
+	{"sheet.list", miniapp.Tool{Signature: "sheet.list({}) → {rows: object[]}", About: "First Excel sheet. Headers are keys, values are text."}, func(ctx context.Context, b Binding, _ Row) (Result, error) {
+		rows, err := Workbook(ctx, b.Workbook)
+		return result(rows, err)
+	}},
+	{"report.list", miniapp.Tool{Signature: "report.list({}) → {rows: object[]}", About: "Last saved Excel report as text."}, func(ctx context.Context, b Binding, _ Row) (Result, error) {
+		rows, err := Workbook(ctx, b.Report)
+		if errors.Is(err, os.ErrNotExist) {
+			return result(Rows{}, nil)
+		}
+		return result(rows, err)
+	}},
+	{"report.preview", miniapp.Tool{Signature: "report.preview({...}) → {rows: object[]}", About: "Run the app's JavaScript on files and rows without writing, passing arguments as args."}, func(ctx context.Context, b Binding, args Row) (Result, error) { return b.run(ctx, args, false, "") }},
+	{"report.run", miniapp.Tool{Signature: "report.run({...}) → {rows: object[]}", About: "Run the saved JavaScript and replace the app's own report workbook.", Changes: true}, func(ctx context.Context, b Binding, args Row) (Result, error) { return b.run(ctx, args, true, "") }},
+}
+
+func Tools() []miniapp.Tool {
+	var tools []miniapp.Tool
+	for _, t := range registry {
+		tools = append(tools, t.spec)
+	}
+	return tools
+}
+
+func result(rows Rows, err error) (Result, error) {
+	if err != nil {
+		return Result{}, err
+	}
+	// OpenUI consumes JSON arrays, not typed Go slices.
+	items := make([]any, len(rows))
+	for i, row := range rows {
+		items[i] = row
+	}
+	return Result{Data: Row{"rows": items}}, nil
+}
+
+func (b Binding) Call(ctx context.Context, name string, mutation bool, args Row) (Result, error) {
+	for _, t := range registry {
+		if t.name == name && t.spec.Changes == mutation {
+			return t.call(ctx, b, args)
+		}
+	}
+	return Result{}, fmt.Errorf("unavailable operation %q", name)
+}
+
+// Watch runs the same transform as report.run, skipping unchanged snapshots.
+func (b Binding) Watch(ctx context.Context, previous string) (Result, error) {
+	return b.run(ctx, Row{}, true, previous)
+}
+
+func (b Binding) run(ctx context.Context, args Row, write bool, previous string) (Result, error) {
+	files, err := Folder(ctx, b.Folder)
+	if err != nil {
+		return Result{}, err
+	}
+	rows, err := Workbook(ctx, b.Workbook)
+	if err != nil {
+		return Result{}, err
+	}
+	if args == nil {
+		args = Row{}
+	}
+	input := Row{"files": files, "rows": rows, "args": args}
+	raw, err := encode(input)
+	if err != nil {
+		return Result{}, err
+	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256(append(raw, b.Script...)))
+	if previous == fingerprint {
+		return Result{Fingerprint: fingerprint}, nil
+	}
+	table, err := transform(ctx, b.Script, input)
+	if err != nil {
+		return Result{}, err
+	}
+	r, err := result(table, nil)
+	r.Fingerprint = fingerprint
+	if write {
+		r.Revision, err = writeReport(ctx, b.Report, b.Revision, table)
+	}
+	return r, err
+}

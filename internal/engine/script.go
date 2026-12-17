@@ -1,0 +1,71 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/fastschema/qjs"
+	"io"
+	"os"
+	"time"
+)
+
+// Bound concurrent VMs across apps, including the initial Wasm compilation.
+var vmSlot = make(chan struct{}, 1)
+
+func transform(ctx context.Context, body string, input Row) (rows Rows, err error) {
+	if len(body) > 64<<10 {
+		return nil, errors.New("script exceeds 64 KiB")
+	}
+	data, err := encode(input)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case vmSlot <- struct{}{}:
+		defer func() { <-vmSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// An interrupted Wasm instance may trap during cleanup.
+	defer func() {
+		if problem := recover(); problem != nil {
+			rows = nil
+			err = fmt.Errorf("script stopped: %v", problem)
+		}
+		if ctx.Err() != nil {
+			rows = nil
+			err = ctx.Err()
+		}
+	}()
+	// QuickJS mounts its working directory. Never expose the host's working tree.
+	dir, err := os.MkdirTemp("", "hako-js-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	vm, err := qjs.New(qjs.Option{Context: ctx, CloseOnContextDone: true, CWD: dir, MemoryLimit: 32 << 20, MaxStackSize: 512 << 10, Stdout: io.Discard, Stderr: io.Discard})
+	if err != nil {
+		return nil, err
+	}
+	defer vm.Close()
+	quoted, _ := json.Marshal(string(data))
+	code := "JSON.stringify((function({files,rows,args}){\n" + body + "\n})(JSON.parse(" + string(quoted) + ")))"
+	v, err := vm.Eval("report.js", qjs.Code(code))
+	if err != nil {
+		return nil, err
+	}
+	defer v.Free()
+	raw := v.String()
+	if len(raw) > maxBytes {
+		return nil, errors.New("script output exceeds 2 MiB")
+	}
+	if json.Unmarshal([]byte(raw), &rows) != nil || rows == nil {
+		return nil, errors.New("return an array of row objects")
+	}
+	_, err = columns(rows)
+	return rows, err
+}
