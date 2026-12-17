@@ -111,7 +111,7 @@ func (s Store) Delete(id string) error {
 	return nil
 }
 
-// Workflow is optional. Only the native editor can bind paths or enable runs.
+// Workflow is optional. The host resolves bindings from user requests or the editor.
 type Workflow struct {
 	Folder      string   `json:"folder,omitempty"`
 	Workbook    string   `json:"workbook,omitempty"`

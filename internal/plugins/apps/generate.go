@@ -36,7 +36,7 @@ return files.map(f => ({name: f.name, bytes: f.size}))
 
 Rules for this format:
 - folder is "input" for an explicitly named folder, "inbox" to make an app-owned drop folder, or "none". workbook is true ONLY to read an explicitly named existing .xlsx input. Hako provisions the app's own writable Excel table automatically. Never supply paths or credentials in generated code.
-- trigger is "Manual" by default, "Watch" when the user wants input changes, "Every minute" or "Hourly" for requested timers. Use Watch only with an input. Do not invent schedules.
+- trigger is "Manual" by default, "Watch" when the user wants input changes, "Every minute", "Hourly" or "Daily HH:MM" (24-hour local time, e.g. "Daily 09:30") for requested timers. Use Watch only with an input. Do not invent schedules.
 - The host runs the script once on creation and on each trigger with args = {}. Make that safe and idempotent. Return a flat array of row objects, even for empty data. Each successful run replaces this app's workbook. Its rows are available in the UI through report.list. No imports, async calls, I/O, network, shell commands or external services.
 - JavaScript variables: files is an array of {name, size, extension, modified} metadata, rows is the input workbook's first sheet, previous is the last saved table, args is the object passed to report.run or report.preview. Excel values are strings. Use Number for math. For editable data, preserve previous rows and apply explicit actions in args. Use only the user's real initial data.
 - Match the view's field names and mutation arguments to your script. Use literal tool names from the provided list. Never use @ToAssistant or @OpenUrl in a connected app. For edits preserve existing data and return the updated workflow even if only the script or schedule changed.
@@ -61,7 +61,7 @@ type generation struct {
 var inputPath = regexp.MustCompile("(?:^|[[:space:](])(?:\"((?:~/|/)[^\"]+)\"|'((?:~/|/)[^']+)'|\x60((?:~/|/)[^\x60]+)\x60|((?:~/|/)[^[:space:],;]+))")
 var homeFolder = regexp.MustCompile(`(?i)\b(?:my |the |watch |scan )?(Downloads|Desktop|Documents) folder\b`)
 
-var requiresWorkflow = regexp.MustCompile(`(?i)\b(excel|xlsx|javascript|hourly|every minute|watch (?:my |the |a )?(?:inbox|folder|downloads|desktop|documents))\b`)
+var requiresWorkflow = regexp.MustCompile(`(?i)\b(excel report|excel workbook|xlsx|run hourly|every minute|watch (?:my |the |a )?(?:inbox|folder|downloads|desktop|documents))\b`)
 var namedFolder = regexp.MustCompile(`(?i)\b(?:watch|scan) (?:my |the )?(Downloads|Desktop|Documents)\b`)
 
 func (g *generation) inputs(request string) {
@@ -150,11 +150,12 @@ func (g *generation) parse(raw string) (*store.Workflow, error) {
 		w.Trigger = ""
 	case "Watch":
 		if w.Folder == "" && w.Workbook == "" {
-			return nil, errors.New("Watch requires an input folder or workbook")
+			return nil, errors.New("the Watch trigger requires an input folder or workbook")
 		}
-	case "Hourly", "Every minute":
 	default:
-		return nil, errors.New("unknown trigger, choose Manual, Watch, Hourly or Every minute")
+		if nextRun(w.Trigger, time.Now()) <= 0 {
+			return nil, errors.New("unknown trigger, choose Manual, Watch, Hourly, Every minute or Daily HH:MM")
+		}
 	}
 	if g.current != nil {
 		w.Revision = g.current.Revision

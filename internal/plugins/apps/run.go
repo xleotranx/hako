@@ -305,9 +305,8 @@ func (p *Plugin) write(a *app, change string, userRequest bool) {
 					}
 				})
 				return
-			} else {
-				a.run.Refresh()
 			}
+			a.run.Refresh()
 		} else if src != a.Source {
 			use(src)
 		}

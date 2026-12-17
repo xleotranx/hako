@@ -24,6 +24,38 @@ make dev
 `.env`, add the key in Settings; it goes to the Keychain. Apps are files in the
 app's data folder, one for each.
 
+## Build an app from one prompt
+
+In **New app**, describe the view, data and automation together, then press
+**Build app**. For example, try one of these prompts.
+
+> Watch ~/Downloads. Make an Excel report with file names, extensions and
+> sizes. Show a bar chart of total bytes per extension and a Rescan button.
+
+> Give me an inbox. Whenever a file arrives, rebuild a searchable Excel
+> index of its name, size and last modification time.
+
+> Read "~/Documents/Shop orders.xlsx" every day at 09:30. Group the Amount
+> column by Customer and show the largest customers first.
+
+Hako generates the native view and JavaScript, runs the script once to create
+the app's workbook, and starts the requested trigger. **Open inbox** opens an
+app-owned folder for workflows without an external folder. **Open report**
+opens the generated workbook. Simple apps can still use local state alone.
+
+Each workflow can read one folder and one existing Excel file. Use absolute
+paths or `~/` and quote paths with spaces. The model can select an input from
+your request or an existing binding. It cannot specify a new filesystem path.
+macOS may ask for access to protected folders. A connected source workbook
+stays read-only. Hako writes to the app's own table.
+
+**Change this app** can change the view, script and trigger together. For
+example, ask it to run hourly instead of watching the folder. **Undo change**
+restores the previous definition and keeps the current records. The model
+receives your prompt, including paths you type, and the current definition
+when editing. Script validation uses empty inputs. The builder does not
+upload the contents of connected files.
+
 ## Run a local Excel app
 
 Choose **New Excel report** on the new app screen. Pick a folder or an
@@ -42,8 +74,8 @@ unchanged. Inventory edits live in the app's own workbook.
 
 Each app has one optional workflow. **Data & automation** can add it to an
 existing app. **Draft with AI** sends the script description to the configured
-model. Review and preview the draft before saving. **Change this app** edits
-the view. For example, ask for a chart grouped by the report's Type column.
+model. Review and preview the draft before saving. You can also edit
+the JavaScript directly.
 
 ### Write a script
 
@@ -79,7 +111,8 @@ entries or data rows, 64 columns and a 2 MiB script output.
 
 **Manual** is the default. **Watch** polls every five seconds and runs on a
 new input snapshot. **Every minute** and **Hourly** run at intervals starting
-when enabled or when Hako launches. These modes work while Hako is running,
+when enabled or when Hako launches. Generated daily schedules use the Mac's
+local time. These modes work while Hako is running,
 even when viewing another app. Runs for an app never write concurrently.
 An automation error pauses the trigger. Fix the problem and select the
 trigger again. The editor shows the latest 20 runs.

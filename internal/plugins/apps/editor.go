@@ -217,7 +217,11 @@ func (p *Plugin) workflowView(c *ui.Context, pal native.Palette, a *app) {
 			}
 			heading("Run while Hako is open")
 			ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
-				for _, mode := range []string{"", "Watch", "Every minute", "Hourly"} {
+				modes := []string{"", "Watch", "Every minute", "Hourly"}
+				if a.Workflow != nil && strings.HasPrefix(a.Workflow.Trigger, "Daily ") {
+					modes = append(modes, a.Workflow.Trigger)
+				}
+				for _, mode := range modes {
 					label := mode
 					if mode == "" {
 						label = "Manual"

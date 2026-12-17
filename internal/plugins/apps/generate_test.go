@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xleotranx/hako/internal/engine"
 )
@@ -109,5 +110,42 @@ func TestRejectUnsafeGeneration(t *testing.T) {
 		if _, handled, err := g.compile(t.Context(), bad); !handled || err == nil || g.next != nil {
 			t.Fatal(bad, err)
 		}
+	}
+}
+
+func TestDailyWorkbook(t *testing.T) {
+	now := time.Date(2026, 12, 17, 9, 15, 0, 0, time.Local)
+	if nextRun("Daily 09:30", now) != 15*time.Minute || nextRun("Daily 09:00", now) != 23*time.Hour+45*time.Minute || nextRun("Daily 25:00", now) != 0 {
+		t.Fatal("bad daily timer")
+	}
+	input := filepath.Join(t.TempDir(), "Orders.xlsx")
+	b := engine.Binding{Report: input, Script: `return [{name:"Paper", bytes:12}]`}
+	if _, err := b.Call(t.Context(), "report.run", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := start(t, t.TempDir())
+	r.answer.Store(generatedView + "\n---workflow---\n" + `{"folder":"none","workbook":true,"trigger":"Daily 09:30"}
+return rows.map(r => ({name:r.name, bytes:Number(r.bytes) * 2}))`)
+	r.draft = "Read " + input + " every day at 9:30 and double the values in a new Excel report."
+	r.buildApp()
+	for r.open.busy() {
+		if r.h.Work() > 0 {
+			r.h.RunWork(0)
+		}
+		r.h.RunPosts()
+	}
+	a := r.open
+	if a.exec.timer == nil || a.Workflow.Workbook != input {
+		t.Fatal(a.err, a.Workflow)
+	}
+	a.exec.timer.Dispose()
+	r.h.Flush()
+	rows, err := engine.Workbook(t.Context(), r.binding(a, a.Workflow).Report)
+	if err != nil || len(rows) != 1 || rows[0]["bytes"] != "24" {
+		t.Fatal(err, rows)
+	}
+	orig, err := engine.Workbook(t.Context(), input)
+	if err != nil || len(orig) != 1 || orig[0]["bytes"] != "12" {
+		t.Fatal(err, orig)
 	}
 }

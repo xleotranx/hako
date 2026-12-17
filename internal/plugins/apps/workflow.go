@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/xleotranx/hako/internal/engine"
@@ -109,31 +110,47 @@ func (p *Plugin) arm(a *app) {
 	if a.Workflow == nil {
 		return
 	}
-	var period time.Duration
-	switch a.Workflow.Trigger {
-	case "Watch":
-		period = 5 * time.Second
-	case "Every minute":
-		period = time.Minute
-	case "Hourly":
-		period = time.Hour
-	default:
+	mode := a.Workflow.Trigger
+	if nextRun(mode, time.Now()) <= 0 {
 		return
 	}
 	timer := p.ctx.NewScope()
 	a.exec.timer = timer
 	timer.Spawn(func(ctx context.Context) {
-		tick := time.NewTicker(period)
-		defer tick.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-tick.C:
+			case <-time.After(nextRun(mode, time.Now())):
 				timer.Post(func() { p.tick(a) })
 			}
 		}
 	})
+}
+
+// Daily runs follow the Mac's wall clock, even across a daylight saving change.
+func nextRun(mode string, now time.Time) time.Duration {
+	switch mode {
+	case "Watch":
+		return 5 * time.Second
+	case "Every minute":
+		return time.Minute
+	case "Hourly":
+		return time.Hour
+	}
+	stamp, ok := strings.CutPrefix(mode, "Daily ")
+	if !ok || len(stamp) != 5 {
+		return 0
+	}
+	clock, err := time.Parse("15:04", stamp)
+	if err != nil {
+		return 0
+	}
+	next := time.Date(now.Year(), now.Month(), now.Day(), clock.Hour(), clock.Minute(), 0, 0, now.Location())
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next.Sub(now)
 }
 
 func (p *Plugin) tick(a *app) {
