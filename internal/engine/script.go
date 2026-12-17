@@ -15,7 +15,7 @@ import (
 // Bound concurrent VMs across apps, including the initial Wasm compilation.
 var vmSlot = make(chan struct{}, 1)
 
-func transform(ctx context.Context, body string, input Row) (rows Rows, err error) {
+func evaluate(ctx context.Context, body string, input Row) (raw []byte, err error) {
 	if len(body) > 64<<10 {
 		return nil, errors.New("script exceeds 64 KiB")
 	}
@@ -37,11 +37,11 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 	// An interrupted Wasm instance may trap during cleanup.
 	defer func() {
 		if problem := recover(); problem != nil {
-			rows = nil
+			raw = nil
 			err = fmt.Errorf("script stopped: %v", problem)
 		}
 		if ctx.Err() != nil {
-			rows = nil
+			raw = nil
 			err = context.Cause(ctx)
 		}
 	}()
@@ -66,11 +66,20 @@ func transform(ctx context.Context, body string, input Row) (rows Rows, err erro
 		return nil, err
 	}
 	defer v.Free()
-	raw := v.String()
+	raw = []byte(v.String())
 	if len(raw) > maxBytes {
 		return nil, errors.New("script output exceeds 2 MiB")
 	}
-	if json.Unmarshal([]byte(raw), &rows) != nil || rows == nil {
+	return raw, nil
+}
+
+func transform(ctx context.Context, body string, input Row) (Rows, error) {
+	raw, err := evaluate(ctx, body, input)
+	if err != nil {
+		return nil, err
+	}
+	var rows Rows
+	if json.Unmarshal(raw, &rows) != nil || rows == nil {
 		return nil, errors.New("return an array of row objects")
 	}
 	_, err = columns(rows)

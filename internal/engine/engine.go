@@ -15,6 +15,7 @@ import (
 )
 
 type Binding struct {
+	Sheets                                     map[string][]string
 	Columns                                    []string
 	Folder, Workbook, Report, Revision, Script string
 }
@@ -39,7 +40,10 @@ var registry = []tool{
 		rows, err := Workbook(ctx, b.Workbook)
 		return result(rows, err)
 	}},
-	{"report.list", miniapp.Tool{Signature: "report.list({}) → {rows: object[]}", About: "Last saved Excel report as text."}, func(ctx context.Context, b Binding, _ Row) (Result, error) {
+	{"report.list", miniapp.Tool{Signature: "report.list({sheet?: string}) → {rows: object[]}", About: "Last saved Excel report as text. Pass sheet for a multi-sheet database."}, func(ctx context.Context, b Binding, args Row) (Result, error) {
+		if len(b.Sheets) > 0 {
+			return b.listSheet(ctx, args)
+		}
 		rows, _, err := b.readTable(ctx)
 		if errors.Is(err, os.ErrNotExist) {
 			return result(Rows{}, nil)
@@ -94,6 +98,9 @@ func (b Binding) Watch(ctx context.Context, previous string) (Result, error) {
 }
 
 func (b Binding) run(ctx context.Context, args Row, write bool, previous string) (Result, error) {
+	if len(b.Sheets) > 0 {
+		return b.runSheets(ctx, args, write)
+	}
 	// A report must never drive its own watch trigger, including through aliases.
 	if sameFile(b.Folder, filepath.Dir(b.Report)) || sameFile(b.Workbook, b.Report) {
 		return Result{}, errors.New("choose inputs outside this app’s report output")

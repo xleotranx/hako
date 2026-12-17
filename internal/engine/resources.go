@@ -76,14 +76,7 @@ func readSheet(ctx context.Context, path string, database bool) (Rows, []string,
 	if path == "" {
 		return out, nil, nil
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 16<<20 {
-		return nil, nil, errors.New("select an Excel file up to 16 MiB")
-	}
-	book, err := excelize.OpenFile(path, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
+	book, err := openWorkbook(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -91,7 +84,23 @@ func readSheet(ctx context.Context, path string, database bool) (Rows, []string,
 	if database && len(book.GetSheetList()) != 1 {
 		return nil, nil, errors.New("keep a single worksheet in the database workbook")
 	}
-	iter, err := book.Rows(book.GetSheetName(0))
+	return readRows(ctx, book, book.GetSheetName(0), database)
+}
+
+func openWorkbook(path string) (*excelize.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 16<<20 {
+		return nil, errors.New("select an Excel file up to 16 MiB")
+	}
+	return excelize.OpenFile(path, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
+}
+
+func readRows(ctx context.Context, book *excelize.File, sheet string, database bool) (Rows, []string, error) {
+	out := Rows{}
+	iter, err := book.Rows(sheet)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,7 +210,6 @@ func columns(rows Rows) ([]string, error) {
 }
 
 func (b Binding) writeReport(ctx context.Context, rows Rows, previousHeaders []string) (string, error) {
-	path, expected := b.Report, b.Revision
 	keys, err := columns(rows)
 	if err != nil {
 		return "", err
@@ -213,24 +221,25 @@ func (b Binding) writeReport(ctx context.Context, rows Rows, previousHeaders []s
 	if len(b.Columns) > 0 {
 		keys = b.Columns
 	}
-	if path == "" {
-		return "", errors.New("no report destination")
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return "", err
-	}
 	book := excelize.NewFile()
 	defer book.Close()
-	sheet := book.GetSheetName(0)
+	if err = writeRows(ctx, book, book.GetSheetName(0), keys, rows); err != nil {
+		return "", err
+	}
+	return b.commit(ctx, book)
+}
+
+func writeRows(ctx context.Context, book *excelize.File, sheet string, keys []string, rows Rows) error {
+	var err error
 	for j, key := range keys {
 		cell, _ := excelize.CoordinatesToCellName(j+1, 1)
 		if err = book.SetCellStr(sheet, cell, key); err != nil {
-			return "", err
+			return err
 		}
 	}
 	for i, row := range rows {
 		if err = ctx.Err(); err != nil {
-			return "", err
+			return err
 		}
 		for j, key := range keys {
 			if row[key] == nil {
@@ -238,9 +247,20 @@ func (b Binding) writeReport(ctx context.Context, rows Rows, previousHeaders []s
 			}
 			cell, _ := excelize.CoordinatesToCellName(j+1, i+2)
 			if err = book.SetCellValue(sheet, cell, row[key]); err != nil {
-				return "", err
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (b Binding) commit(ctx context.Context, book *excelize.File) (string, error) {
+	path, expected := b.Report, b.Revision
+	if path == "" {
+		return "", errors.New("no report destination")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".report-*")
 	if err != nil {
@@ -258,7 +278,7 @@ func (b Binding) writeReport(ctx context.Context, rows Rows, previousHeaders []s
 	if err != nil {
 		return "", err
 	}
-	if len(b.Columns) > 0 && current != expected {
+	if (len(b.Columns) > 0 || len(b.Sheets) > 0) && current != expected {
 		return "", errors.New("the workbook changed in Excel. Wait for the table to refresh and review the row before saving again")
 	}
 	if current != "" && current != expected {

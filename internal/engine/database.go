@@ -59,10 +59,10 @@ func (b Binding) readTable(ctx context.Context) (Rows, []string, error) {
 	return rows, headers, validateTable(rows, b.Columns)
 }
 
-// Reload checks an external edit without running the app's mutation script or
-// rewriting the workbook. Only accept a stable snapshot with matching columns.
+// Reload validates external edits and refreshes derived sales fields without
+// running the app script. Only accept stable snapshots with matching columns.
 func (b Binding) Reload(ctx context.Context) (Result, error) {
-	if len(b.Columns) == 0 {
+	if len(b.Columns) == 0 && len(b.Sheets) == 0 {
 		return Result{}, errors.New("no Excel database configured")
 	}
 	next, err := Revision(b.Report)
@@ -72,7 +72,17 @@ func (b Binding) Reload(ctx context.Context) (Result, error) {
 	if next == "" {
 		return Result{}, os.ErrNotExist
 	}
-	rows, _, err := b.readTable(ctx)
+	var rows Rows
+	var all tables
+	changed := false
+	if len(b.Sheets) > 0 {
+		all, err = b.readTables(ctx)
+		if err == nil && b.isSales() {
+			changed, err = reconcileSales(all)
+		}
+	} else {
+		rows, _, err = b.readTable(ctx)
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -84,6 +94,13 @@ func (b Binding) Reload(ctx context.Context) (Result, error) {
 	current, err := Revision(b.Report)
 	if err != nil || current != next {
 		return Result{}, err
+	}
+	if changed {
+		b.Revision = next
+		next, err = b.writeTables(ctx, all)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	r, err := result(rows, nil)
 	r.Revision = next
