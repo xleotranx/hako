@@ -75,7 +75,9 @@ func (p *Plugin) Setup(c *kernel.Context) error {
 
 	list, err := p.store.List()
 	for _, a := range list {
-		p.apps = append(p.apps, &app{App: a})
+		loaded := &app{App: a}
+		p.apps = append(p.apps, loaded)
+		p.arm(loaded)
 	}
 	if err != nil {
 		c.Post(func() { p.tell("Couldn't load some of your apps", err) })

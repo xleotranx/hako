@@ -15,11 +15,12 @@ import (
 
 // App is an app that the user built.
 type App struct {
-	ID      string         `json:"id"` // the file's name; a later app has a greater one
-	Title   string         `json:"title"`
-	Request string         `json:"request"`         // what the user asked for
-	Source  string         `json:"source"`          // in OpenUI Lang
-	State   map[string]any `json:"state,omitempty"` // what the user entered
+	Workflow *Workflow      `json:"workflow,omitempty"`
+	ID       string         `json:"id"` // the file's name; a later app has a greater one
+	Title    string         `json:"title"`
+	Request  string         `json:"request"`         // what the user asked for
+	Source   string         `json:"source"`          // in OpenUI Lang
+	State    map[string]any `json:"state,omitempty"` // what the user entered
 }
 
 const ext = ".json"
@@ -108,4 +109,15 @@ func (s Store) Delete(id string) error {
 		return err
 	}
 	return nil
+}
+
+// Workflow is optional. Only the native editor can bind paths or enable runs.
+type Workflow struct {
+	Folder      string   `json:"folder,omitempty"`
+	Workbook    string   `json:"workbook,omitempty"`
+	Script      string   `json:"script"`
+	Trigger     string   `json:"trigger,omitempty"`
+	Revision    string   `json:"revision,omitempty"`
+	Fingerprint string   `json:"fingerprint,omitempty"`
+	History     []string `json:"history,omitempty"`
 }

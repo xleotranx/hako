@@ -56,3 +56,4 @@ linters:
             - "github.com/xleotranx/hako/miniapp"
             - "github.com/xleotranx/hako/openui"
             - "github.com/xleotranx/hako/internal/store"
+            - "github.com/xleotranx/hako/internal/engine"

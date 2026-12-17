@@ -30,6 +30,7 @@ const (
 
 // app is an app the user built, or that is being built.
 type app struct {
+	exec      execution
 	store.App // Source is "" until it is first built
 	run       *miniapp.App
 	scope     *kernel.Scope // of the request that is running, or nil
@@ -51,11 +52,10 @@ type host struct {
 	a *app
 }
 
-func (h host) Fetch(f openui.Fetch) { // there are no tools yet
-	h.p.ctx.Post(func() { h.a.run.Deliver(f.ID, nil, openui.ErrNoTool) })
-}
-
 func (h host) Event(e openui.Event) {
+	if h.a.Workflow != nil {
+		return
+	}
 	if e.Type != openui.EventMessage {
 		return
 	}
@@ -152,6 +152,7 @@ func (p *Plugin) deleteApp(a *app) {
 		return
 	}
 	p.stop(a)
+	a.disposeRuns()
 	a.saveTask.Cancel()
 	p.remove(a)
 }
@@ -237,9 +238,15 @@ func (p *Plugin) write(a *app, change string) {
 			})
 		},
 	}
+	if a.Workflow != nil {
+		job.System = workflowPrompt()
+	}
 	kernel.Go(scope, &a.task, func(ctx context.Context) (string, error) { return b.Build(ctx, job) }, func(src string, err error) {
 		a.scope, a.checking = nil, false
 		scope.Dispose()
+		if a.Workflow != nil {
+			defer a.run.Refresh()
+		}
 		if err != nil {
 			a.err = errorText(err)
 			if a.Source == "" {
